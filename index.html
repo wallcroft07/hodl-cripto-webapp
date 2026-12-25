@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0d1117">
-<meta name="description" content="Panel de mercado cripto de @hodl_cripto_bot: precios, ficha de cada moneda, gráfico de velas, mapa de calor, resumen y conversor.">
+<meta name="description" content="Panel de mercado cripto de @hodl_cripto_bot: precios, ficha de cada moneda, gráfico de velas con indicadores, comparador, mapa de calor, resumen y conversor.">
 <title>HODL Cripto · Panel de mercado</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/app.css">
@@ -93,10 +93,17 @@
     <div id="convert-body"></div>
   </section>
 
+  <section id="view-compare" class="view subview" aria-labelledby="compare-title" hidden>
+    <button type="button" class="back-link" data-go="back"><span aria-hidden="true">‹ </span><span data-i18n="back">Volver</span></button>
+    <h2 class="view-title" id="compare-title" data-i18n="cmp.title">Comparador</h2>
+    <div id="compare-body"></div>
+  </section>
+
   <section id="view-more" class="view" role="tabpanel" aria-labelledby="tab-more" hidden>
     <h2 class="view-title" data-i18n="more.title">Más herramientas</h2>
     <ul class="tools">
       <li><button type="button" class="tool" data-go="convert"><span class="tool-ico" aria-hidden="true">⇄</span><span><b data-i18n="more.convert">Conversor</b><small data-i18n="more.convertD"></small></span></button></li>
+      <li><button type="button" class="tool" data-go="compare"><span class="tool-ico" aria-hidden="true">≋</span><span><b data-i18n="cmp.title">Comparador</b><small data-i18n="cmp.desc"></small></span></button></li>
       <li><button type="button" class="tool" data-go="favs"><span class="tool-ico" aria-hidden="true">★</span><span><b data-i18n="more.favs">Favoritas</b><small data-i18n="more.favsD"></small></span></button></li>
       <li><button type="button" class="tool" data-go="fng"><span class="tool-ico" aria-hidden="true">◐</span><span><b data-i18n="more.fng">Miedo y codicia</b><small data-i18n="more.fngD"></small></span></button></li>
     </ul>
@@ -128,8 +135,11 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
+<script src="js/indicators.js" defer></script>
 <script src="js/app.js" defer></script>
 <script src="js/coin.js" defer></script>
 <script src="js/convert.js" defer></script>
+<script src="js/chartind.js" defer></script>
+<script src="js/compare.js" defer></script>
 </body>
 </html>

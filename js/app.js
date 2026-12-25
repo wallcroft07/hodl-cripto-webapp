@@ -200,7 +200,9 @@
     }
     if (chart) styleChart();
     if (lastMarkets) renderHeatmap();
+    themeListeners.forEach(function (fn) { try { fn(); } catch (e) { /* ignorar */ } });
   }
+  var themeListeners = [];
 
   // ---------- red y cache ----------
   function fetchJson(url, timeoutMs) {
@@ -463,7 +465,10 @@
   var chart = null, candleSeries = null, volSeries = null;
   var chartSym = (params.get('sym') || 'BTC').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'BTC';
   var chartTf = '4h';
-  var chartReq = 0, liveTimer = null, lastBars = [];
+  var chartReq = 0, liveTimer = null, lastBars = [], loadedLimit = 0;
+  // Indicadores (js/chartind.js): { warmup(), onData(bars), onLive(bars), onCross(param), onStyle() }
+  var chartPlug = null;
+  function plug(fn, arg) { if (chartPlug && chartPlug[fn]) { try { return chartPlug[fn](arg); } catch (e) { /* un indicador no tumba el gráfico */ } } }
   var TZ_SHIFT = -new Date().getTimezoneOffset() * 60; // velas en hora local (el gráfico pinta en UTC)
 
   function fillSymbolSelect() {
@@ -478,7 +483,7 @@
     if (!chart) return;
     var text = cssVar('--muted'), line = cssVar('--line'), bg = cssVar('--bg');
     chart.applyOptions({
-      layout: { background: { type: 'solid', color: bg }, textColor: text, attributionLogo: true }, // obligatorio (Apache-2.0 + NOTICE de TradingView): única atribución, no quitar
+      layout: { background: { type: 'solid', color: bg }, textColor: text, attributionLogo: true, panes: { separatorColor: line } }, // obligatorio (Apache-2.0 + NOTICE de TradingView): única atribución, no quitar
       grid: { vertLines: { color: line }, horzLines: { color: line } },
       rightPriceScale: { borderColor: line },
       timeScale: { borderColor: line }
@@ -486,6 +491,7 @@
     var up = cssVar('--up'), down = cssVar('--down');
     candleSeries.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false });
     if (lastBars.length) volSeries.setData(volData(lastBars));
+    plug('onStyle');
   }
   function ensureChart() {
     if (chart) return true;
@@ -511,6 +517,7 @@
       var d = param && param.time != null ? param.seriesData.get(candleSeries) : null;
       var v = param && param.time != null ? param.seriesData.get(volSeries) : null;
       renderLegend(d, v);
+      plug('onCross', param);
     });
     styleChart();
     return true;
@@ -542,14 +549,15 @@
       return h + '/api/v3/klines?symbol=' + encodeURIComponent(chartSym + 'USDT') + '&interval=' + chartTf + '&limit=' + limit;
     });
   }
+  function fetchKlines(limit) { return klines(chartSym, chartTf, limit); }
   // Fuera de api.binance.com, el 400 de un par inexistente llega sin cabecera CORS: el navegador lo da como
   // error de red sin status. Si ese host contesta a /ping, el fallo era el par: se trata como 400.
-  function fetchKlines(limit) {
+  function klines(sym, tf, limit) {
     var hosts = BINANCE_SPOT.slice(), i = 0, lastErr;
     function next() {
       if (i >= hosts.length) return Promise.reject(lastErr || new Error('sin fuentes'));
       var h = hosts[i++];
-      var url = h + '/api/v3/klines?symbol=' + encodeURIComponent(chartSym + 'USDT') + '&interval=' + chartTf + '&limit=' + limit;
+      var url = h + '/api/v3/klines?symbol=' + encodeURIComponent(sym + 'USDT') + '&interval=' + tf + '&limit=' + limit;
       return fetchJson(url, 12000).catch(function (e) {
         if (e.status === 400) throw e;
         if (e.status) { lastErr = e; return next(); }
@@ -565,20 +573,25 @@
     if (!ensureChart()) { showStatus(st, t('errChart'), loadChart); return; }
     var req = ++chartReq;
     st.textContent = t('loading');
-    fetchKlines(500).then(function (rows) {
+    // Velas extra de calentamiento para que las medias largas salgan completas en la ventana visible
+    var limit = Math.min(1000, 500 + (plug('warmup') || 0));
+    fetchKlines(limit).then(function (rows) {
       if (req !== chartReq) return;
       if (!Array.isArray(rows) || !rows.length) throw new Error('vacío');
       lastBars = parseKlines(rows);
       candleSeries.setData(lastBars.map(function (b) { return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }; }));
       volSeries.setData(volData(lastBars));
+      loadedLimit = limit;
+      plug('onData', lastBars);
       chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, lastBars.length - 120), to: lastBars.length + 3 });
       st.textContent = '';
       renderLegend(null);
       startLive();
     }).catch(function (e) {
       if (req !== chartReq) return;
-      lastBars = [];
+      lastBars = []; loadedLimit = 0;
       candleSeries.setData([]); volSeries.setData([]);
+      plug('onData', lastBars);
       renderLegend(null);
       showStatus(st, e && e.status === 400 ? t('noPair', { s: chartSym }) : t('errChart'), e && e.status === 400 ? null : loadChart);
     });
@@ -597,6 +610,7 @@
           candleSeries.update({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
           volSeries.update(volData([b])[0]);
         });
+        plug('onLive', lastBars);
         renderLegend(null);
       }).catch(function () { /* el siguiente tick reintenta */ });
     }, 15000);
@@ -964,7 +978,15 @@
     markets: function () { return lastMarkets; }, onMarkets: function (fn) { marketListeners.push(fn); },
     isFav: isFav, toggleFav: toggleFav, starBtn: starBtn, onFav: function (fn) { favListeners.push(fn); },
     registerView: registerView, showView: showView, goBack: goBack, currentView: function () { return currentView; },
-    openChart: openChart, scheme: scheme, cssVar: cssVar
+    openChart: openChart, scheme: scheme, cssVar: cssVar, klines: klines, TZ_SHIFT: TZ_SHIFT,
+    fmtDateTime: fmtDateTime, onTheme: function (fn) { themeListeners.push(fn); },
+    // Gráfico de velas para js/chartind.js
+    setChartPlugin: function (p) { chartPlug = p; },
+    chartApi: function () { return chart ? { chart: chart, candle: candleSeries, LWC: window.LightweightCharts } : null; },
+    chartBars: function () { return lastBars; },
+    chartLabel: function () { return chartSym + '/USDT · ' + chartTf; },
+    // Recarga si un indicador nuevo necesita más calentamiento del que se pidió
+    ensureWarmup: function (n) { if (chart && lastBars.length && loadedLimit < Math.min(1000, 500 + n)) loadChart(); }
   };
 
   // DOMContentLoaded llega después de TODOS los scripts defer: los módulos ya se han registrado

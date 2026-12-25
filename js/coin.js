@@ -15,7 +15,7 @@
       'coin.circ': 'Circulante', 'coin.total': 'Total', 'coin.max': 'Máximo', 'coin.noCap': 'sin tope', 'coin.circPct': '{p} del máximo',
       'coin.ath': 'Máximo histórico', 'coin.atl': 'Mínimo histórico', 'coin.fromAth': '{p} desde el máximo · {d}', 'coin.fromAtl': '{p} desde el mínimo · {d}',
       'coin.web': 'Web', 'coin.explorer': 'Explorador', 'coin.x': 'X', 'coin.noLinks': 'Sin enlaces.', 'coin.noCats': 'Sin categorías.',
-      'coin.chartOf': 'Precio de {s} en 7 días'
+      'coin.chartOf': 'Precio de {s} en 7 días', 'coin.compare': 'Comparar con {s}'
     },
     en: {
       'coin.loading': 'Loading details…', 'coin.err': 'Could not load the coin details.', 'coin.partial': 'Full details unavailable right now: basic data.',
@@ -26,7 +26,7 @@
       'coin.circ': 'Circulating', 'coin.total': 'Total', 'coin.max': 'Max', 'coin.noCap': 'no cap', 'coin.circPct': '{p} of max',
       'coin.ath': 'All-time high', 'coin.atl': 'All-time low', 'coin.fromAth': '{p} from the high · {d}', 'coin.fromAtl': '{p} from the low · {d}',
       'coin.web': 'Website', 'coin.explorer': 'Explorer', 'coin.x': 'X', 'coin.noLinks': 'No links.', 'coin.noCats': 'No categories.',
-      'coin.chartOf': '{s} price over 7 days'
+      'coin.chartOf': '{s} price over 7 days', 'coin.compare': 'Compare with {s}'
     }
   });
 
@@ -141,7 +141,8 @@
     h += '<div class="coin-price"><span class="big">' + HC.fmtUsdPrice(c.price) + '</span><span class="' + HC.cls(c.ch24) + '">' + HC.fmtPct(c.ch24, 2, true) + ' · 24h</span></div>';
     h += '<div class="chips">' + chip('1h', c.ch1h) + chip('24h', c.ch24) + chip('7d', c.ch7) + chip(HC.LANG === 'en' ? '30d' : '30d', c.ch30) + chip(HC.LANG === 'en' ? '1y' : '1a', c.ch1y) + '</div>';
     h += '<div class="mini">' + (chartSvg(c.spark, c.sym) || '') +
-      (canChart ? '<button type="button" class="btn" data-coin-chart="' + esc(c.sym) + '">' + esc(t('coin.viewChart')) + '</button>'
+      (canChart ? '<div class="mini-btns"><button type="button" class="btn" data-coin-chart="' + esc(c.sym) + '">' + esc(t('coin.viewChart')) + '</button>' +
+        '<button type="button" class="btn btn-2" data-compare="' + esc(c.sym) + '">' + esc(t('coin.compare', { s: c.sym === 'BTC' ? 'ETH' : 'BTC' })) + '</button></div>'
         : '<p class="note">' + esc(t('coin.noChart')) + '</p>') + '</div>';
     if (note) h += '<p class="status">' + note + '</p>';
 
