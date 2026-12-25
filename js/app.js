@@ -29,7 +29,7 @@
       fallback: 'Datos alternativos: sin 7d ni capitalización.',
       updated: 'Actualizado: {t}', ago: 'hace {a}', yesterday: 'Ayer', lastWeek: 'Hace una semana',
       totalCap: 'Capitalización total', vol24: 'Volumen 24 h', change24: 'Variación 24 h',
-      btcDom: 'Dominancia BTC', ethDom: 'Dominancia ETH', others: 'Resto',
+      btcDom: 'Dominancia BTC', ethDom: 'Dominancia ETH', others: 'Resto', globalApprox: 'Aproximado con las 50 mayores monedas: el dato global no está disponible ahora mismo.',
       lastRate: 'Último (8 h)', avg7d: 'Media 7 días', annual: 'Anualizado (7 d)', nextFunding: 'Próximo cobro',
       fundingNote: 'Perpetuo BTCUSDT. Positivo: los largos pagan a los cortos.',
       fundingNoteOkx: 'Perpetuo BTCUSDT (datos alternativos). Positivo: los largos pagan a los cortos.',
@@ -62,7 +62,7 @@
       fallback: 'Alternative data: no 7d or market cap.',
       updated: 'Updated: {t}', ago: '{a} ago', yesterday: 'Yesterday', lastWeek: 'Last week',
       totalCap: 'Total market cap', vol24: '24h volume', change24: '24h change',
-      btcDom: 'BTC dominance', ethDom: 'ETH dominance', others: 'Others',
+      btcDom: 'BTC dominance', ethDom: 'ETH dominance', others: 'Others', globalApprox: 'Approximation from the top 50 coins: global data is unavailable right now.',
       lastRate: 'Last (8h)', avg7d: '7-day average', annual: 'Annualized (7d)', nextFunding: 'Next payment',
       fundingNote: 'BTCUSDT perpetual. Positive: longs pay shorts.',
       fundingNoteOkx: 'BTCUSDT perpetual (alternative data). Positive: longs pay shorts.',
@@ -294,7 +294,7 @@
         coins: rows.map(function (c) {
           return {
             id: c.id, sym: String(c.symbol || '').toUpperCase(), name: c.name || '', img: c.image || '',
-            price: c.current_price, cap: c.market_cap, rank: c.market_cap_rank,
+            price: c.current_price, cap: c.market_cap, vol: c.total_volume, rank: c.market_cap_rank,
             ch24: c.price_change_percentage_24h_in_currency != null ? c.price_change_percentage_24h_in_currency : c.price_change_percentage_24h,
             ch7: c.price_change_percentage_7d_in_currency,
             spark: downsample(c.sparkline_in_7d && c.sparkline_in_7d.price, 42)
@@ -736,6 +736,36 @@
         cardLink('fng', 'fngHistory');
     }, function () { cardError('card-fng', function () { loadFng(true); }); });
   }
+  // Respaldo sin otra llamada: cap. total, volumen y dominancias con las 50 mayores ya cargadas (aproximado)
+  function globalFromMarkets() {
+    return loadMarkets(false).then(function (m) {
+      var cs = m && m.v && m.v.src === 'coingecko' ? m.v.coins.filter(function (c) { return ok(c.cap) && c.cap > 0; }) : [];
+      if (cs.length < 10) throw new Error('sin mercados');
+      var cap = 0, prev = 0, vol = 0, nv = 0, by = {};
+      cs.forEach(function (c) {
+        cap += c.cap;
+        prev += ok(c.ch24) && c.ch24 > -100 ? c.cap / (1 + c.ch24 / 100) : c.cap;
+        if (ok(c.vol)) { vol += c.vol; nv++; }
+        if (!by[c.sym]) by[c.sym] = c.cap;
+      });
+      return { v: { cap: cap, vol: nv ? vol : null, ch: prev > 0 ? (cap / prev - 1) * 100 : null,
+        btc: by.BTC ? by.BTC / cap * 100 : null, eth: by.ETH ? by.ETH / cap * 100 : null, approx: true }, t: m.t, stale: m.stale };
+    });
+  }
+  function renderGlobal(r) {
+    var g = r.v, rest = ok(g.btc) && ok(g.eth) ? Math.max(0, 100 - g.btc - g.eth) : null;
+    document.querySelector('#card-global .card-body').innerHTML =
+      '<div class="big">' + (g.approx ? '≈ ' : '') + fmtUsdShort(g.cap, 2) + '</div>' +
+      '<dl class="kv"><dt>' + esc(t('change24')) + '</dt><dd class="' + cls(g.ch) + '">' + fmtPct(g.ch, 2, true) + '</dd>' +
+      '<dt>' + esc(t('vol24')) + '</dt><dd>' + fmtUsdShort(g.vol, 1) + '</dd>' +
+      '<dt>' + esc(t('btcDom')) + '</dt><dd>' + fmtPct(g.btc, 1) + '</dd>' +
+      '<dt>' + esc(t('ethDom')) + '</dt><dd>' + fmtPct(g.eth, 1) + '</dd></dl>' +
+      '<div class="bar" aria-hidden="true"><span style="width:' + (g.btc || 0) + '%"></span><span style="width:' + (g.eth || 0) + '%"></span></div>' +
+      '<div class="legend"><span><i style="background:#f7931a"></i>BTC</span><span><i style="background:#627eea"></i>ETH</span>' +
+      '<span><i style="background:var(--line)"></i>' + esc(t('others')) + ' ' + fmtPct(rest, 1) + '</span></div>' +
+      (g.approx ? '<p class="note">' + esc(t('globalApprox')) + '</p>' : '') +
+      (r.stale ? '<p class="note">' + esc(t('stale', { a: fmtAge(Date.now() - r.t) })) + '</p>' : '');
+  }
   function loadGlobal(force) {
     cardLoading('card-global');
     cached('global', 120000, function () {
@@ -745,19 +775,7 @@
         return { cap: g.total_market_cap.usd, vol: g.total_volume.usd, ch: g.market_cap_change_percentage_24h_usd,
           btc: g.market_cap_percentage.btc, eth: g.market_cap_percentage.eth };
       });
-    }, force).then(function (r) {
-      var g = r.v, rest = ok(g.btc) && ok(g.eth) ? Math.max(0, 100 - g.btc - g.eth) : null;
-      document.querySelector('#card-global .card-body').innerHTML =
-        '<div class="big">' + fmtUsdShort(g.cap, 2) + '</div>' +
-        '<dl class="kv"><dt>' + esc(t('change24')) + '</dt><dd class="' + cls(g.ch) + '">' + fmtPct(g.ch, 2, true) + '</dd>' +
-        '<dt>' + esc(t('vol24')) + '</dt><dd>' + fmtUsdShort(g.vol, 1) + '</dd>' +
-        '<dt>' + esc(t('btcDom')) + '</dt><dd>' + fmtPct(g.btc, 1) + '</dd>' +
-        '<dt>' + esc(t('ethDom')) + '</dt><dd>' + fmtPct(g.eth, 1) + '</dd></dl>' +
-        '<div class="bar" aria-hidden="true"><span style="width:' + (g.btc || 0) + '%"></span><span style="width:' + (g.eth || 0) + '%"></span></div>' +
-        '<div class="legend"><span><i style="background:#f7931a"></i>BTC</span><span><i style="background:#627eea"></i>ETH</span>' +
-        '<span><i style="background:var(--line)"></i>' + esc(t('others')) + ' ' + fmtPct(rest, 1) + '</span></div>' +
-        (r.stale ? '<p class="note">' + esc(t('stale', { a: fmtAge(Date.now() - r.t) })) + '</p>' : '');
-    }, function () { cardError('card-global', function () { loadGlobal(true); }); });
+    }, force).catch(globalFromMarkets).then(renderGlobal, function () { cardError('card-global', function () { loadGlobal(true); }); });
   }
   function loadFunding(force) {
     cardLoading('card-funding');
@@ -808,7 +826,8 @@
 
   // ---------- navegación ----------
   // Pestañas = vistas de primer nivel. Subvistas (ficha, conversor…) las registran los módulos con
-  // registerView(name, { tab, onShow, refresh }); `tab` = pestaña que se marca (sin él, la de la vista de origen).
+  // registerView(name, { tab, home, onShow, refresh }); `tab` = pestaña que se marca siempre; sin él, la de la vista
+  // de origen y, si no hay origen (abierta por enlace), `home`.
   var TABS = ['prices', 'chart', 'heatmap', 'summary', 'more'];
   var VIEWS = {};
   // Vistas pedidas por ?view= que aún viven dentro de otra: [vista, id del bloque al que bajar]
@@ -820,8 +839,12 @@
   function tabOf(name) {
     if (TABS.indexOf(name) >= 0) return name;
     if (VIEWS[name] && VIEWS[name].tab) return VIEWS[name].tab;
-    for (var i = navStack.length - 1; i >= 0; i--) { var tb = tabOf(navStack[i]); if (tb) return tb; }
-    return 'prices';
+    for (var i = navStack.length - 1; i >= 0; i--) {
+      var v = navStack[i];
+      if (TABS.indexOf(v) >= 0) return v;
+      if (VIEWS[v] && VIEWS[v].tab) return VIEWS[v].tab;
+    }
+    return (VIEWS[name] && VIEWS[name].home) || 'prices';
   }
   // opts.push: recordar la vista actual para volver con Atrás; sin push (pestañas) se vacía el historial
   function showView(name, opts) {

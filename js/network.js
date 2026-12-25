@@ -193,8 +193,10 @@
   function renderFees(f, px) {
     function box(k, v) {
       var cost = ok(v) && ok(px) ? v * TX_VB / 1e8 * px : null;
+      // Sin precio no hay coste; por debajo de un céntimo, «< $0,01» sin «≈»
+      var c = !ok(cost) ? '' : '<span class="net-cost">' + (cost < 0.01 ? '' : '≈ ') + usd(cost) + '</span>';
       return '<div class="net-fee"><small><b class="net-fk">' + esc(t('net.' + k)) + '</b>' + esc(t('net.' + k + 'D')) + '</small>' +
-        '<b>' + fee(v) + '</b><span class="net-unit">sat/vB</span><span class="net-cost">≈ ' + usd(cost) + '</span></div>';
+        '<b>' + fee(v) + '</b><span class="net-unit">sat/vB</span>' + c + '</div>';
     }
     HC.$('net-fees').innerHTML = '<div class="net-feegrid">' + box('fast', f.fast) + box('mid', f.mid) + box('slow', f.slow) + '</div>' +
       '<p class="note">' + esc(t('net.cost')) + '</p>';
@@ -207,9 +209,10 @@
       '<dt>' + esc(t('net.toClear')) + '</dt><dd>' + (ok(vmb) ? '≈ ' + HC.fmtNum(Math.max(1, Math.ceil(vmb)), 0) : NA) + '</dd>' +
       '<dt>' + esc(t('net.totalFee')) + '</dt><dd>' + (ok(m.fee) ? HC.fmtNum(m.fee / 1e8, 3) + ' BTC' : NA) + '</dd></dl>';
   }
-  function renderDiff(d, hr) {
+  // basic = los bloques vinieron de la API básica (sin hashrate ni ajuste); si no, sin datos es un error
+  function renderDiff(d, hr, basic) {
     var el = HC.$('net-diff');
-    if (!d && !hr) { el.innerHTML = '<p class="status">' + esc(t('net.partial')) + '</p>'; return; }
+    if (!d && !hr) { if (basic) el.innerHTML = '<p class="status">' + esc(t('net.partial')) + '</p>'; else partErr('net-diff'); return; }
     var s = '';
     if (d) {
       s += '<div class="big ' + HC.cls(d.ch) + '">' + HC.fmtPct(d.ch, 2, true) + '</div>' +
@@ -258,8 +261,9 @@
       loadMempool(force).then(note).then(function (r) { if (my === req) renderMempool(r.v); }, function () { if (my === req) partErr('net-mempool'); }),
       Promise.all([
         loadDiff(force).then(note).then(function (r) { return r.v; }, function () { return null; }),
-        loadHashrate(force).then(note).then(function (r) { return r.v; }, function () { return null; })
-      ]).then(function (a) { if (my === req) renderDiff(a[0], a[1]); })
+        loadHashrate(force).then(note).then(function (r) { return r.v; }, function () { return null; }),
+        pB.then(function (r) { return !!r.v.basic; }, function () { return false; })
+      ]).then(function (a) { if (my === req) renderDiff(a[0], a[1], a[2]); })
     ];
     return Promise.all(jobs.map(function (p) { return p.then(function () { return true; }, function () { return false; }); })).then(function (res) {
       if (my !== req) return;
@@ -273,7 +277,7 @@
   }
 
   HC.registerView('network', {
-    tab: 'more',
+    home: 'more',
     onShow: function () { load(false); startTimer(); },
     refresh: function () { return load(true); }
   });

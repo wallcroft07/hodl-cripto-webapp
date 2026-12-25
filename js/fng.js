@@ -26,7 +26,7 @@
     { k: 'Extreme Fear', max: 25, dark: '#ea3943', light: '#d62f3a' },
     { k: 'Fear', max: 46, dark: '#f3a33a', light: '#b85c00' },
     { k: 'Neutral', max: 54, dark: '#e6d34a', light: '#8a7600' },
-    { k: 'Greed', max: 74, dark: '#93d900', light: '#4c8500' },
+    { k: 'Greed', max: 75, dark: '#93d900', light: '#4c8500' },
     { k: 'Extreme Greed', max: 100, dark: '#16c784', light: '#0a7f4f' }
   ];
   function zoneIdx(v) { for (var i = 0; i < ZONES.length; i++) if (v <= ZONES[i].max) return i; return ZONES.length - 1; }
@@ -246,7 +246,7 @@
   }
 
   HC.registerView('fng', {
-    tab: 'summary',
+    home: 'summary',
     onShow: function () { show(false); },
     refresh: function () { return show(true); }
   });

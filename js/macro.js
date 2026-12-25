@@ -60,7 +60,9 @@
       var k = e[0], ymd = e[1];
       if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd) || !COLORS[k]) return;
       var allDay = k === 'fomcs';
-      var at = k === 'fomc' ? etToUtc(ymd, 14, 0) : allDay ? etToUtc(ymd, 12, 0) : etToUtc(ymd, 8, 30);
+      // Todo el día: mediodía LOCAL de esa fecha (conserva el día del calendario en cualquier zona horaria)
+      var p = ymd.split('-').map(Number);
+      var at = k === 'fomc' ? etToUtc(ymd, 14, 0) : allDay ? new Date(p[0], p[1] - 1, p[2], 12).getTime() : etToUtc(ymd, 8, 30);
       EVENTS.push({ k: k, f: k === 'fomcs' ? 'fomc' : k, ymd: ymd, at: at, allDay: allDay, ref: e[2] || '', x: e[3] || 0 });
     });
     // Mismo momento: FOMC, luego IPC/empleo, PIB antes que PCE
@@ -253,7 +255,7 @@
   })();
 
   HC.registerView('macro', {
-    tab: 'more',
+    home: 'more',
     onShow: function () { build(); render(); startTimer(); },
     refresh: function () { render(); return Promise.resolve(); }
   });

@@ -484,7 +484,7 @@
   }
 
   HC.registerView('derivs', {
-    tab: 'summary',
+    home: 'summary',
     route: function (o) {
       HC.showView('derivs', { push: !!(o && o.push) });
       if (o && o.sym && SYM_RE.test(o.sym)) openDeriv(o.sym, true);
@@ -493,7 +493,7 @@
     refresh: function () { return loadTable(true); }
   });
   HC.registerView('deriv', {
-    tab: 'summary',
+    home: 'summary',
     route: function (o) { openDeriv(o && o.sym && SYM_RE.test(o.sym) ? o.sym : 'BTC', !!(o && o.push)); },
     onShow: function () { loadDetail(false); },
     refresh: function () { return loadDetail(true); }
