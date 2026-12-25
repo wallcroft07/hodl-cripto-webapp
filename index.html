@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0d1117">
+<meta name="description" content="Panel de mercado cripto de @hodl_cripto_bot: precios, gráfico de velas, mapa de calor y resumen.">
+<title>HODL Cripto · Panel de mercado</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main" data-i18n="skip">Saltar al contenido</a>
+<header class="top">
+  <div class="brand">
+    <img src="icon.svg" alt="" width="28" height="28">
+    <div>
+      <div class="brand-name">HODL Cripto</div>
+      <div class="brand-sub" data-i18n="subtitle">Panel de mercado</div>
+    </div>
+    <button class="icon-btn" id="refresh" type="button" data-i18n-aria="refresh" aria-label="Actualizar">&#x21bb;</button>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Secciones">
+    <button role="tab" id="tab-prices" aria-controls="view-prices" aria-selected="true" data-view="prices" data-i18n="tab.prices">Precios</button>
+    <button role="tab" id="tab-chart" aria-controls="view-chart" aria-selected="false" tabindex="-1" data-view="chart" data-i18n="tab.chart">Gráfico</button>
+    <button role="tab" id="tab-heatmap" aria-controls="view-heatmap" aria-selected="false" tabindex="-1" data-view="heatmap" data-i18n="tab.heatmap">Mapa</button>
+    <button role="tab" id="tab-summary" aria-controls="view-summary" aria-selected="false" tabindex="-1" data-view="summary" data-i18n="tab.summary">Resumen</button>
+  </nav>
+</header>
+
+<main id="main">
+  <section id="view-prices" class="view" role="tabpanel" aria-labelledby="tab-prices">
+    <label class="search">
+      <span class="sr-only" data-i18n="search">Buscar moneda</span>
+      <input id="search" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="searchPh" placeholder="Buscar (btc, ethereum…)">
+    </label>
+    <div class="list-head" aria-hidden="true">
+      <span>#</span><span data-i18n="col.coin">Moneda</span><span data-i18n="col.price">Precio</span><span>24h</span><span class="col-7d">7d</span>
+    </div>
+    <ol id="price-list" class="price-list" aria-live="polite"></ol>
+    <div id="prices-status" class="status"></div>
+  </section>
+
+  <section id="view-chart" class="view" role="tabpanel" aria-labelledby="tab-chart" hidden>
+    <div class="chart-bar">
+      <label class="sym">
+        <span class="sr-only" data-i18n="symbol">Moneda</span>
+        <select id="chart-symbol"></select>
+      </label>
+      <div class="seg" id="tf" role="radiogroup" data-i18n-aria="timeframe" aria-label="Temporalidad">
+        <button type="button" role="radio" data-tf="15m" aria-checked="false">15m</button>
+        <button type="button" role="radio" data-tf="1h" aria-checked="false">1h</button>
+        <button type="button" role="radio" data-tf="4h" aria-checked="true">4h</button>
+        <button type="button" role="radio" data-tf="1d" aria-checked="false">1d</button>
+        <button type="button" role="radio" data-tf="1w" aria-checked="false">1w</button>
+      </div>
+    </div>
+    <div class="chart-legend" id="chart-legend" aria-live="polite"></div>
+    <div class="chart-wrap"><div id="chart" class="chart"></div></div>
+    <div id="chart-status" class="status"></div>
+    <p class="note" data-i18n="chartNote">Velas de Binance (par USDT). Pellizca para hacer zoom y arrastra para moverte.</p>
+  </section>
+
+  <section id="view-heatmap" class="view" role="tabpanel" aria-labelledby="tab-heatmap" hidden>
+    <div class="chart-bar">
+      <div class="seg" id="hm-period" role="radiogroup" data-i18n-aria="period" aria-label="Periodo">
+        <button type="button" role="radio" data-p="24h" aria-checked="true">24h</button>
+        <button type="button" role="radio" data-p="7d" aria-checked="false">7d</button>
+      </div>
+      <span class="hint" data-i18n="hmHint">Top 50 sin estables · tamaño según capitalización</span>
+    </div>
+    <div id="heatmap" class="heatmap" role="list"></div>
+    <div id="heatmap-status" class="status"></div>
+  </section>
+
+  <section id="view-summary" class="view" role="tabpanel" aria-labelledby="tab-summary" hidden>
+    <div class="cards">
+      <article class="card" id="card-fng" aria-live="polite">
+        <h2 data-i18n="fng">Miedo y codicia</h2>
+        <div class="card-body"></div>
+      </article>
+      <article class="card" id="card-global" aria-live="polite">
+        <h2 data-i18n="global">Mercado global</h2>
+        <div class="card-body"></div>
+      </article>
+      <article class="card" id="card-funding" aria-live="polite">
+        <h2 data-i18n="funding">Funding de BTC</h2>
+        <div class="card-body"></div>
+      </article>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p data-i18n-html="footer">Datos: Binance, CoinGecko, alternative.me · no es asesoramiento · <a href="https://t.me/hodl_cripto_bot" target="_blank" rel="noopener">@hodl_cripto_bot</a></p>
+  <p class="small" data-i18n-html="tvCredit">Gráficos: <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> (Apache-2.0)</p>
+  <p class="small" id="updated"></p>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
+<script src="js/app.js" defer></script>
+</body>
+</html>

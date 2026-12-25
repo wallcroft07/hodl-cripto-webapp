@@ -1,0 +1,6 @@
+TradingView Lightweight Charts™
+Copyright (c) 2025 TradingView, Inc. https://www.tradingview.com/
+
+Version vendorizada: 5.4.0 (npm lightweight-charts@5.4.0, dist/lightweight-charts.standalone.production.js, sin modificar).
+Licencia: Apache License 2.0 (ver LICENSE en esta carpeta).
+Incorpora partes de tslib (c) Microsoft Corporation bajo BSD Zero Clause License.
