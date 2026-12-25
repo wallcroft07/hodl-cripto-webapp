@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0d1117">
-<meta name="description" content="Panel de mercado cripto de @hodl_cripto_bot: precios, gráfico de velas, mapa de calor y resumen.">
+<meta name="description" content="Panel de mercado cripto de @hodl_cripto_bot: precios, ficha de cada moneda, gráfico de velas, mapa de calor, resumen y conversor.">
 <title>HODL Cripto · Panel de mercado</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="css/app.css">
@@ -22,11 +22,12 @@
     </div>
     <button class="icon-btn" id="refresh" type="button" data-i18n-aria="refresh" aria-label="Actualizar">&#x21bb;</button>
   </div>
-  <nav class="tabs" role="tablist" aria-label="Secciones">
+  <nav class="tabs" role="tablist" aria-label="Secciones" data-i18n-aria="sections">
     <button role="tab" id="tab-prices" aria-controls="view-prices" aria-selected="true" data-view="prices" data-i18n="tab.prices">Precios</button>
     <button role="tab" id="tab-chart" aria-controls="view-chart" aria-selected="false" tabindex="-1" data-view="chart" data-i18n="tab.chart">Gráfico</button>
     <button role="tab" id="tab-heatmap" aria-controls="view-heatmap" aria-selected="false" tabindex="-1" data-view="heatmap" data-i18n="tab.heatmap">Mapa</button>
     <button role="tab" id="tab-summary" aria-controls="view-summary" aria-selected="false" tabindex="-1" data-view="summary" data-i18n="tab.summary">Resumen</button>
+    <button role="tab" id="tab-more" aria-controls="view-more" aria-selected="false" tabindex="-1" data-view="more" data-i18n="tab.more">Más</button>
   </nav>
 </header>
 
@@ -36,8 +37,14 @@
       <span class="sr-only" data-i18n="search">Buscar moneda</span>
       <input id="search" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="searchPh" placeholder="Buscar (btc, ethereum…)">
     </label>
+    <div class="filter-bar">
+      <div class="seg" id="price-filter" role="radiogroup" data-i18n-aria="filter" aria-label="Filtro">
+        <button type="button" role="radio" data-f="all" aria-checked="true" data-i18n="all">Todas</button>
+        <button type="button" role="radio" data-f="fav" aria-checked="false"><span aria-hidden="true">★ </span><span data-i18n="favs">Favoritas</span><span id="fav-count"></span></button>
+      </div>
+    </div>
     <div class="list-head" aria-hidden="true">
-      <span>#</span><span data-i18n="col.coin">Moneda</span><span data-i18n="col.price">Precio</span><span>24h</span><span class="col-7d">7d</span>
+      <span></span><span class="col-rank">#</span><span data-i18n="col.coin">Moneda</span><span data-i18n="col.price">Precio</span><span>24h</span><span class="col-7d">7d</span>
     </div>
     <ol id="price-list" class="price-list" aria-live="polite"></ol>
     <div id="prices-status" class="status"></div>
@@ -75,6 +82,26 @@
     <div id="heatmap-status" class="status"></div>
   </section>
 
+  <section id="view-coin" class="view subview" aria-labelledby="coin-title" hidden>
+    <button type="button" class="back-link" data-go="back"><span aria-hidden="true">‹ </span><span data-i18n="back">Volver</span></button>
+    <div id="coin-body"></div>
+  </section>
+
+  <section id="view-convert" class="view subview" aria-labelledby="convert-title" hidden>
+    <button type="button" class="back-link" data-go="back"><span aria-hidden="true">‹ </span><span data-i18n="back">Volver</span></button>
+    <h2 class="view-title" id="convert-title" data-i18n="more.convert">Conversor</h2>
+    <div id="convert-body"></div>
+  </section>
+
+  <section id="view-more" class="view" role="tabpanel" aria-labelledby="tab-more" hidden>
+    <h2 class="view-title" data-i18n="more.title">Más herramientas</h2>
+    <ul class="tools">
+      <li><button type="button" class="tool" data-go="convert"><span class="tool-ico" aria-hidden="true">⇄</span><span><b data-i18n="more.convert">Conversor</b><small data-i18n="more.convertD"></small></span></button></li>
+      <li><button type="button" class="tool" data-go="favs"><span class="tool-ico" aria-hidden="true">★</span><span><b data-i18n="more.favs">Favoritas</b><small data-i18n="more.favsD"></small></span></button></li>
+      <li><button type="button" class="tool" data-go="fng"><span class="tool-ico" aria-hidden="true">◐</span><span><b data-i18n="more.fng">Miedo y codicia</b><small data-i18n="more.fngD"></small></span></button></li>
+    </ul>
+  </section>
+
   <section id="view-summary" class="view" role="tabpanel" aria-labelledby="tab-summary" hidden>
     <div class="cards">
       <article class="card" id="card-fng" aria-live="polite">
@@ -102,5 +129,7 @@
 
 <script src="vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
 <script src="js/app.js" defer></script>
+<script src="js/coin.js" defer></script>
+<script src="js/convert.js" defer></script>
 </body>
 </html>

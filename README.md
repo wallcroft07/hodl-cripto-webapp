@@ -2,23 +2,29 @@
 
 Mini App de Telegram (Web App) de [@hodl_cripto_bot](https://t.me/hodl_cripto_bot): un **panel de mercado** estático.
 
-- **Precios**: top 20 por capitalización con precio, 24 h, 7 d, sparkline y buscador (busca en el top 50). Tocar una moneda abre su gráfico.
+- **Precios**: top 20 por capitalización con precio, 24 h, 7 d, sparkline y buscador (busca en el top 50). Tocar una moneda abre su ficha.
+- **Favoritas**: estrella en cada moneda (lista y ficha) que la fija arriba en Precios, con filtro «Favoritas». Se guardan solo en el `localStorage` del dispositivo (símbolos, sin cantidades: no es una cartera).
+- **Ficha de moneda**: precio, 1h/24h/7d/30d/1a, máximo y mínimo históricos (fecha y distancia), capitalización, FDV, volumen, rango 24 h, suministro circulante/total/máximo, categorías, enlaces (web, explorador, X), gráfico de 7 días y botón al gráfico de velas. Una llamada por moneda, solo al abrirla (cache 5 min).
 - **Gráfico**: velas + volumen con TradingView Lightweight Charts™ (15m, 1h, 4h, 1d, 1w), cruceta, zoom y vela en curso actualizada cada 15 s.
 - **Mapa**: mapa de calor (treemap) del top 50, 24 h o 7 d.
 - **Resumen**: Miedo y codicia, capitalización total y dominancia BTC/ETH, funding de BTC.
+- **Más**: conversor (cripto ↔ USD/EUR y entre criptos, con los precios de la lista ya cargada; coma o punto decimal), favoritas y miedo y codicia.
 
 Publicada en **https://wallcroft07.github.io/hodl-cripto-webapp/**.
 
 ## Probar
 
-Sin build: HTML, CSS y JS planos.
+Sin build: HTML, CSS y JS planos. `js/app.js` es el núcleo (formato, red, cache, navegación, precios, gráfico, mapa,
+resumen y favoritas) y expone `window.HC`; cada sección extra es un módulo `js/<sección>.js` cargado con `defer` que se
+registra con `HC.registerView(...)` (`js/coin.js`: ficha, `js/convert.js`: conversor).
 
 ```sh
 npx http-server -p 8080 .      # o: python -m http.server 8080
 ```
 
 Abrir `http://localhost:8080/`. Fuera de Telegram funciona igual (tema oscuro, español).
-Parámetros útiles: `?lang=en`, `?theme=light`, `?view=chart|heatmap|summary`, `?sym=ETH`.
+Parámetros útiles: `?lang=en`, `?theme=light`, `?view=prices|chart|heatmap|summary|more|coin|convert|fng|favs`, `?sym=ETH`
+(p. ej. `?view=coin&sym=ETH`, `?view=chart&sym=SOL`). Con `startapp` de Telegram (solo `[A-Za-z0-9_-]`): `coin-ETH`, `chart_SOL`, `convert`.
 Dentro de Telegram toma el idioma del usuario (`language_code` en* → inglés), los colores del tema claro y el botón Atrás.
 
 ## Datos

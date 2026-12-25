@@ -7,7 +7,14 @@
   var STR = {
     es: {
       skip: 'Saltar al contenido', subtitle: 'Panel de mercado', refresh: 'Actualizar',
-      'tab.prices': 'Precios', 'tab.chart': 'Gráfico', 'tab.heatmap': 'Mapa', 'tab.summary': 'Resumen',
+      'tab.prices': 'Precios', 'tab.chart': 'Gráfico', 'tab.heatmap': 'Mapa', 'tab.summary': 'Resumen', 'tab.more': 'Más',
+      sections: 'Secciones', back: 'Volver', filter: 'Filtro', all: 'Todas', favs: 'Favoritas',
+      favAdd: 'Añadir {s} a favoritas', favDel: 'Quitar {s} de favoritas', favAdded: '{s} añadida a favoritas', favRemoved: '{s} quitada de favoritas',
+      favEmpty: 'Aún no tienes favoritas. Toca la estrella ☆ de una moneda para fijarla arriba.',
+      favNote: 'Las favoritas se guardan solo en este dispositivo.', openCoin: 'Ver ficha de {s}', noMarket: 'fuera del top 50',
+      'more.title': 'Más herramientas', 'more.convert': 'Conversor', 'more.convertD': 'Cripto a dólares o euros, y entre criptos',
+      'more.favs': 'Favoritas', 'more.favsD': 'Tus monedas fijadas arriba en Precios', 'more.fng': 'Miedo y codicia',
+      'more.fngD': 'Sentimiento del mercado, mercado global y funding',
       search: 'Buscar moneda', searchPh: 'Buscar (btc, ethereum…)', 'col.coin': 'Moneda', 'col.price': 'Precio',
       symbol: 'Moneda', timeframe: 'Temporalidad', period: 'Periodo',
       chartNote: 'Velas del par USDT, hora local. Pellizca para hacer zoom y arrastra para moverte.',
@@ -33,7 +40,14 @@
     },
     en: {
       skip: 'Skip to content', subtitle: 'Market dashboard', refresh: 'Refresh',
-      'tab.prices': 'Prices', 'tab.chart': 'Chart', 'tab.heatmap': 'Heatmap', 'tab.summary': 'Overview',
+      'tab.prices': 'Prices', 'tab.chart': 'Chart', 'tab.heatmap': 'Heatmap', 'tab.summary': 'Overview', 'tab.more': 'More',
+      sections: 'Sections', back: 'Back', filter: 'Filter', all: 'All', favs: 'Favorites',
+      favAdd: 'Add {s} to favorites', favDel: 'Remove {s} from favorites', favAdded: '{s} added to favorites', favRemoved: '{s} removed from favorites',
+      favEmpty: 'No favorites yet. Tap a coin’s star ☆ to pin it to the top.',
+      favNote: 'Favorites are saved on this device only.', openCoin: 'Open {s} details', noMarket: 'outside the top 50',
+      'more.title': 'More tools', 'more.convert': 'Converter', 'more.convertD': 'Crypto to dollars or euros, and between cryptos',
+      'more.favs': 'Favorites', 'more.favsD': 'Your coins pinned to the top of Prices', 'more.fng': 'Fear & Greed',
+      'more.fngD': 'Market sentiment, global market and funding',
       search: 'Search coin', searchPh: 'Search (btc, ethereum…)', 'col.coin': 'Coin', 'col.price': 'Price',
       symbol: 'Coin', timeframe: 'Timeframe', period: 'Period',
       chartNote: 'USDT pair candles, local time. Pinch to zoom and drag to pan.',
@@ -75,6 +89,10 @@
     var s = (STR[LANG] && STR[LANG][key]) || STR.es[key] || key;
     if (vars) s = s.replace(/\{(\w+)\}/g, function (_, k) { return vars[k] == null ? '' : String(vars[k]); });
     return s;
+  }
+  // Los módulos (js/*.js) añaden sus textos antes de init()
+  function addStr(o) {
+    ['es', 'en'].forEach(function (l) { Object.keys(o[l] || {}).forEach(function (k) { STR[l][k] = o[l][k]; }); });
   }
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
@@ -312,6 +330,7 @@
 
   // ---------- vista: precios ----------
   var lastMarkets = null;
+  var marketListeners = [];
   var $ = function (id) { return document.getElementById(id); };
 
   function sparkSvg(pts, up) {
@@ -335,33 +354,90 @@
   }
   function skeleton(n) { var s = ''; for (var i = 0; i < n; i++) s += '<li class="skel" aria-hidden="true"></li>'; return s; }
 
+  // ---------- favoritas (solo localStorage del dispositivo: símbolos, sin cantidades) ----------
+  var FAV_KEY = 'hc-favs', FAV_MAX = 50;
+  var favs = (function () {
+    try {
+      var a = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+      return Array.isArray(a) ? a.filter(function (x) { return typeof x === 'string' && /^[A-Z0-9]{1,15}$/.test(x); }).slice(0, FAV_MAX) : [];
+    } catch (e) { return []; }
+  })();
+  var favListeners = [];
+  function isFav(sym) { return favs.indexOf(sym) >= 0; }
+  function toggleFav(sym) {
+    var i = favs.indexOf(sym);
+    if (i >= 0) favs.splice(i, 1); else { favs.push(sym); if (favs.length > FAV_MAX) favs.shift(); }
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(favs)); } catch (e) { /* modo privado: solo en memoria */ }
+    toast(t(i >= 0 ? 'favRemoved' : 'favAdded', { s: sym }));
+    haptic('light');
+    favListeners.forEach(function (fn) { try { fn(sym); } catch (e) { /* ignorar */ } });
+    return i < 0;
+  }
+  function starBtn(sym, extraCls) {
+    var on = isFav(sym);
+    return '<button type="button" class="star' + (extraCls ? ' ' + extraCls : '') + '" data-fav="' + esc(sym) + '" aria-pressed="' + on +
+      '" aria-label="' + esc(t(on ? 'favDel' : 'favAdd', { s: sym })) + '">' + (on ? '★' : '☆') + '</button>';
+  }
+  var toastTimer;
+  function toast(msg) {
+    var el = $('toast');
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 1800);
+  }
+  function haptic(kind) {
+    if (!inTg || !tg.HapticFeedback || !tg.isVersionAtLeast || !tg.isVersionAtLeast('6.1')) return;
+    try { if (kind === 'select') tg.HapticFeedback.selectionChanged(); else tg.HapticFeedback.impactOccurred(kind); } catch (e) { /* cliente antiguo */ }
+  }
+
+  var priceFilter = 'all';
+  function coinRow(c) {
+    var spark = sparkSvg(c.spark, c.spark && c.spark.length > 1 && c.spark[c.spark.length - 1] >= c.spark[0]);
+    var img = c.img ? '<img src="' + esc(c.img) + '" alt="" loading="lazy" decoding="async" width="24" height="24">' : '<span class="noimg" aria-hidden="true"></span>';
+    return '<li>' + starBtn(c.sym) +
+      '<button type="button" class="row" data-sym="' + esc(c.sym) + '"' + (c.id && !c.missing ? ' data-id="' + esc(c.id) + '"' : '') +
+      ' aria-label="' + esc(t('openCoin', { s: c.sym })) + '">' +
+      '<span class="rank">' + esc(c.rank || '') + '</span>' +
+      '<span class="coin">' + img + '<span class="coin-txt"><div class="coin-sym">' + esc(c.sym) + '</div><div class="coin-name">' + esc(c.missing ? t('noMarket') : c.name) + '</div></span></span>' +
+      '<span class="num">' + fmtUsdPrice(c.price) + '</span>' +
+      '<span class="num ' + cls(c.ch24) + '">' + fmtPct(c.ch24, 2, true) + '</span>' +
+      '<span class="num c7d ' + cls(c.ch7) + '">' + fmtPct(c.ch7, 2, true) + '</span>' +
+      spark + '</button></li>';
+  }
   function renderPrices() {
     var list = $('price-list');
+    var fc = $('fav-count');
+    if (fc) fc.textContent = favs.length ? ' (' + favs.length + ')' : '';
     if (!lastMarkets) return;
+    var all = lastMarkets.v.coins;
     var q = $('search').value.trim().toLowerCase();
-    var coins = lastMarkets.v.coins.filter(function (c) {
-      return !q || c.sym.toLowerCase().indexOf(q) >= 0 || c.name.toLowerCase().indexOf(q) >= 0 || c.id.indexOf(q) >= 0;
-    });
-    if (!q) coins = coins.slice(0, 20);
-    list.innerHTML = coins.map(function (c) {
-      var spark = sparkSvg(c.spark, c.spark.length > 1 && c.spark[c.spark.length - 1] >= c.spark[0]);
-      var img = c.img ? '<img src="' + esc(c.img) + '" alt="" loading="lazy" decoding="async" width="24" height="24">' : '';
-      // Estables y envueltas no tienen par USDT en Binance: fila sin botón de gráfico
-      var tag = NO_CHART[c.sym] ? 'div' : 'button';
-      var attrs = NO_CHART[c.sym] ? ' class="row nochart"' : ' class="row" type="button" data-sym="' + esc(c.sym) + '" aria-label="' + esc(t('openChart', { s: c.sym })) + '"';
-      return '<li><' + tag + attrs + '>' +
-        '<span class="rank">' + esc(c.rank || '') + '</span>' +
-        '<span class="coin">' + img + '<span class="coin-txt"><div class="coin-sym">' + esc(c.sym) + '</div><div class="coin-name">' + esc(c.name) + '</div></span></span>' +
-        '<span class="num">' + fmtUsdPrice(c.price) + '</span>' +
-        '<span class="num ' + cls(c.ch24) + '">' + fmtPct(c.ch24, 2, true) + '</span>' +
-        '<span class="num c7d ' + cls(c.ch7) + '">' + fmtPct(c.ch7, 2, true) + '</span>' +
-        spark + '</' + tag + '></li>';
-    }).join('');
+    var bySym = {};
+    all.forEach(function (c) { if (!bySym[c.sym]) bySym[c.sym] = c; });
+    // Favoritas en orden de capitalización; las de fuera del top 50 al final, sin datos (tocar abre su ficha)
+    var favCoins = favs.map(function (s) { return bySym[s] || { sym: s, id: s.toLowerCase(), name: '', missing: true, spark: [] }; })
+      .sort(function (a, b) { return (a.rank || 1e9) - (b.rank || 1e9); });
+    var coins;
+    if (priceFilter === 'fav') {
+      coins = favCoins.filter(function (c) { return !q || c.sym.toLowerCase().indexOf(q) >= 0 || (c.name || '').toLowerCase().indexOf(q) >= 0; });
+    } else if (q) {
+      coins = all.filter(function (c) {
+        return c.sym.toLowerCase().indexOf(q) >= 0 || c.name.toLowerCase().indexOf(q) >= 0 || c.id.indexOf(q) >= 0;
+      });
+    } else {
+      coins = favCoins.concat(all.filter(function (c) { return !isFav(c.sym); }).slice(0, 20));
+    }
+    list.innerHTML = coins.map(coinRow).join('');
     var st = $('prices-status');
-    if (!coins.length) st.textContent = t('noResults', { q: q });
+    if (!coins.length && priceFilter === 'fav' && !q) st.textContent = t('favEmpty');
+    else if (!coins.length) st.textContent = t('noResults', { q: q });
     else if (lastMarkets.stale) st.textContent = t('stale', { a: fmtAge(Date.now() - lastMarkets.t) });
     else if (lastMarkets.v.src === 'binance') st.textContent = t('fallback');
-    else st.textContent = '';
+    else st.textContent = priceFilter === 'fav' ? t('favNote') : '';
+  }
+  function setPriceFilter(f) {
+    priceFilter = f === 'fav' ? 'fav' : 'all';
+    document.querySelectorAll('#price-filter button').forEach(function (x) { x.setAttribute('aria-checked', x.dataset.f === priceFilter ? 'true' : 'false'); });
+    renderPrices();
   }
 
   function refreshMarkets(force) {
@@ -372,6 +448,7 @@
       renderPrices();
       fillSymbolSelect();
       renderHeatmap();
+      marketListeners.forEach(function (fn) { try { fn(r); } catch (e) { /* ignorar */ } });
     }, function () {
       if (!lastMarkets) {
         $('price-list').innerHTML = '';
@@ -524,10 +601,11 @@
       }).catch(function () { /* el siguiente tick reintenta */ });
     }, 15000);
   }
-  function openChart(sym) {
+  function openChart(sym, push) {
     chartSym = sym;
     fillSymbolSelect();
-    showView('chart');
+    chartLoaded = true;
+    showView('chart', { push: !!push });
     loadChart();
   }
 
@@ -607,7 +685,7 @@
       var minSide = Math.min(r.w, r.h);
       var fs = Math.max(9, Math.min(26, minSide / 4.2));
       var size = minSide < 18 ? ' micro' : minSide < 44 ? ' tiny' : '';
-      return '<div class="tile' + size + '" role="listitem" tabindex="0" data-sym="' + esc(c.sym) + '" ' +
+      return '<div class="tile' + size + '" role="listitem" tabindex="0" data-sym="' + esc(c.sym) + '" data-id="' + esc(c.id) + '" ' +
         'aria-label="' + esc(c.sym + ' ' + fmtPct(pct, 2, true)) + '" title="' + esc(c.name + ' · ' + fmtPct(pct, 2, true)) + '" ' +
         'style="left:' + r.x.toFixed(1) + 'px;top:' + r.y.toFixed(1) + 'px;width:' + r.w.toFixed(1) + 'px;height:' + r.h.toFixed(1) +
         'px;background:' + tileColor(pct, capPct) + ';--fs:' + fs.toFixed(0) + 'px"><b>' + esc(c.sym) + '</b><span>' + fmtPct(pct, 1, true) + '</span></div>';
@@ -709,27 +787,69 @@
   function loadSummary(force) { summaryLoaded = true; loadFng(force); loadGlobal(force); loadFunding(force); }
 
   // ---------- navegación ----------
+  // Pestañas = vistas de primer nivel. Subvistas (ficha, conversor…) las registran los módulos con
+  // registerView(name, { tab, onShow, refresh }); `tab` = pestaña que se marca (sin él, la de la vista de origen).
+  var TABS = ['prices', 'chart', 'heatmap', 'summary', 'more'];
+  var VIEWS = {};
+  // Vistas pedidas por ?view= que aún viven dentro de otra: [vista, id del bloque al que bajar]
+  var ALIASES = { fng: ['summary', 'card-fng'], derivs: ['summary', 'card-funding'], favs: ['prices'], favorites: ['prices'] };
   var currentView = 'prices';
   var chartLoaded = false;
-  function showView(name) {
-    if (name === currentView && !$('view-' + name).hidden) return;
+  var navStack = [];
+  function registerView(name, def) { VIEWS[name] = def || {}; }
+  function tabOf(name) {
+    if (TABS.indexOf(name) >= 0) return name;
+    if (VIEWS[name] && VIEWS[name].tab) return VIEWS[name].tab;
+    for (var i = navStack.length - 1; i >= 0; i--) { var tb = tabOf(navStack[i]); if (tb) return tb; }
+    return 'prices';
+  }
+  // opts.push: recordar la vista actual para volver con Atrás; sin push (pestañas) se vacía el historial
+  function showView(name, opts) {
+    opts = opts || {};
+    if (!$('view-' + name)) name = 'prices';
+    if (name === currentView && !$('view-' + name).hidden) { if (VIEWS[name] && VIEWS[name].onShow) VIEWS[name].onShow(opts); return; }
+    if (opts.push) { if (navStack[navStack.length - 1] !== currentView) navStack.push(currentView); if (navStack.length > 20) navStack.shift(); }
+    else if (!opts.back) navStack = [];
     currentView = name;
+    var tab = tabOf(name);
     document.querySelectorAll('.tabs [role="tab"]').forEach(function (b) {
-      var on = b.dataset.view === name;
+      var on = b.dataset.view === tab;
       b.setAttribute('aria-selected', on ? 'true' : 'false');
       b.tabIndex = on ? 0 : -1;
     });
     document.querySelectorAll('.view').forEach(function (v) { v.hidden = v.id !== 'view-' + name; });
     if (inTg) {
-      try {
-        if (name === 'prices') tg.BackButton.hide(); else tg.BackButton.show();
-        if (tg.HapticFeedback && tg.isVersionAtLeast('6.1')) tg.HapticFeedback.selectionChanged();
-      } catch (e) { /* cliente antiguo */ }
+      try { if (name === 'prices' && !navStack.length) tg.BackButton.hide(); else tg.BackButton.show(); } catch (e) { /* cliente antiguo */ }
     }
+    haptic('select');
     if (name === 'chart' && !chartLoaded) { chartLoaded = true; loadChart(); }
     if (name === 'heatmap') renderHeatmap();
     if (name === 'summary' && !summaryLoaded) loadSummary(false);
+    if (VIEWS[name] && VIEWS[name].onShow) VIEWS[name].onShow(opts);
     window.scrollTo(0, 0);
+  }
+  function goBack() {
+    while (navStack.length) {
+      var prev = navStack.pop();
+      if (prev !== currentView && $('view-' + prev)) { showView(prev, { back: true }); return; }
+    }
+    // Sin historial (abierta por enlace): una subvista vuelve a su pestaña; una pestaña, a Precios
+    if (currentView !== 'prices') showView(TABS.indexOf(currentView) < 0 ? tabOf(currentView) : 'prices', { back: true });
+  }
+  // ?view=coin&sym=ETH o start_param de Telegram (solo [A-Za-z0-9_-]): coin-ETH, chart_SOL, convert…
+  function route(view, sym) {
+    view = String(view || '').toLowerCase();
+    if (sym) sym = String(sym).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+    var al = ALIASES[view];
+    if (al) {
+      if (view === 'favs' || view === 'favorites') setPriceFilter('fav');
+      showView(al[0]);
+      if (al[1]) setTimeout(function () { var el = $(al[1]); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }, 60);
+      return;
+    }
+    if (view === 'chart' && sym) { openChart(sym); return; }
+    if (VIEWS[view] && VIEWS[view].route) { VIEWS[view].route({ sym: sym }); return; }
+    if (TABS.indexOf(view) >= 0 || VIEWS[view]) showView(view);
   }
 
   function bind() {
@@ -744,13 +864,27 @@
       });
     });
     $('search').addEventListener('input', renderPrices);
+    // Estrella en cualquier vista (lista, ficha): un solo delegado
+    document.addEventListener('click', function (e) {
+      var s = e.target.closest('button[data-fav]');
+      if (!s) return;
+      e.preventDefault();
+      var on = toggleFav(s.dataset.fav);
+      document.querySelectorAll('button[data-fav="' + s.dataset.fav + '"]').forEach(function (x) {
+        x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        x.setAttribute('aria-label', t(on ? 'favDel' : 'favAdd', { s: x.dataset.fav }));
+        x.textContent = on ? '★' : '☆';
+      });
+      // En Precios se recoloca (sube o baja) al momento
+      if (currentView === 'prices') renderPrices();
+    });
     $('price-list').addEventListener('click', function (e) {
-      var b = e.target.closest('button[data-sym]');
-      if (b && !NO_CHART[b.dataset.sym]) openChart(b.dataset.sym);
+      var b = e.target.closest('button.row[data-sym]');
+      if (b) openCoin({ sym: b.dataset.sym, id: b.dataset.id });
     });
     function tileOpen(e) {
       var el = e.target.closest('.tile');
-      if (el && el.dataset.sym && !NO_CHART[el.dataset.sym]) openChart(el.dataset.sym);
+      if (el && el.dataset.sym) openCoin({ sym: el.dataset.sym, id: el.dataset.id });
     }
     $('heatmap').addEventListener('click', tileOpen);
     $('heatmap').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tileOpen(e); } });
@@ -765,11 +899,20 @@
     }
     seg('tf', 'data-tf', function (v) { chartTf = v; loadChart(); });
     seg('hm-period', 'data-p', function (v) { hmPeriod = v; renderHeatmap(); });
+    seg('price-filter', 'data-f', function (v) { setPriceFilter(v); });
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-go]');
+      if (!b) return;
+      e.preventDefault();
+      if (b.dataset.go === 'back') { goBack(); return; }
+      route(b.dataset.go);
+    });
     $('refresh').addEventListener('click', function () {
       var b = $('refresh'); b.classList.add('spin');
       var jobs = [refreshMarkets(true)];
       if (currentView === 'chart') loadChart();
       if (summaryLoaded) loadSummary(true);
+      if (VIEWS[currentView] && VIEWS[currentView].refresh) jobs.push(VIEWS[currentView].refresh());
       Promise.all(jobs).finally(function () { setTimeout(function () { b.classList.remove('spin'); }, 300); });
     });
     var rz;
@@ -777,27 +920,53 @@
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden && lastMarkets && Date.now() - lastMarkets.t > 120000) refreshMarkets(false);
     });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && TABS.indexOf(currentView) < 0) goBack();
+    });
     if (inTg) {
       try {
-        tg.BackButton.onClick(function () { showView('prices'); });
+        tg.BackButton.onClick(goBack);
         tg.onEvent('themeChanged', applyTheme);
         tg.onEvent('viewportChanged', function () { clearTimeout(rz); rz = setTimeout(renderHeatmap, 150); });
       } catch (e) { /* cliente antiguo */ }
     }
   }
 
+  // Ficha de moneda: la pone js/coin.js; sin el módulo, tocar una moneda abre su gráfico como antes
+  function openCoin(o) {
+    if (HC.openCoin) { HC.openCoin(o); return; }
+    if (!NO_CHART[o.sym]) openChart(o.sym, true);
+  }
+
   function init() {
     if (tg) { try { tg.ready(); tg.expand(); } catch (e) { /* fuera de Telegram */ } }
+    if (inTg) document.documentElement.classList.add('in-tg');
     applyI18n();
     applyTheme();
     bind();
     fillSymbolSelect();
-    var start = params.get('view') || (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '';
+    renderPrices();
     refreshMarkets(false);
-    if (/^(prices|chart|heatmap|summary)$/.test(start)) showView(start);
-    // Precios cada 2 min con la pestaña visible (la cache evita llamadas de más a CoinGecko)
+    var view = params.get('view'), sym = params.get('sym');
+    var sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+    if (!view && sp) { var m = /^([a-z]+)(?:[-_]([A-Za-z0-9]{1,15}))?$/.exec(String(sp)); if (m) { view = m[1]; sym = sym || m[2]; } }
+    if (view) route(view, sym);
+    // Precios cada 2 min con la pestaña visible (la cache evita llamadas de más)
     setInterval(function () { if (!document.hidden) refreshMarkets(false); }, 120000);
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  // API para los módulos (js/coin.js, js/convert.js…), cargados con defer después de este fichero
+  var HC = window.HC = {
+    LANG: LANG, NA: NA, params: params, tg: tg, inTg: inTg, NO_CHART: NO_CHART,
+    t: t, addStr: addStr, esc: esc, $: $, ok: ok, cls: cls, nf: nf, compactAbs: compactAbs,
+    fmtNum: fmtNum, fmtPrice: fmtPrice, fmtUsdPrice: fmtUsdPrice, fmtPct: fmtPct, fmtUsdShort: fmtUsdShort, fmtAge: fmtAge,
+    fetchJson: fetchJson, cached: cached, downsample: downsample, showStatus: showStatus, toast: toast, haptic: haptic,
+    markets: function () { return lastMarkets; }, onMarkets: function (fn) { marketListeners.push(fn); },
+    isFav: isFav, toggleFav: toggleFav, starBtn: starBtn, onFav: function (fn) { favListeners.push(fn); },
+    registerView: registerView, showView: showView, goBack: goBack, currentView: function () { return currentView; },
+    openChart: openChart, scheme: scheme, cssVar: cssVar
+  };
+
+  // DOMContentLoaded llega después de TODOS los scripts defer: los módulos ya se han registrado
+  if (document.readyState === 'complete') init(); else document.addEventListener('DOMContentLoaded', init);
 })();
