@@ -20,7 +20,7 @@
   --text: #0f172a;
   --muted: #5b6676;
   --accent: #2563eb;
-  --up: #0f9d63;
+  --up: #0a7f4f;
   --down: #d62f3a;
   color-scheme: light;
 }
@@ -66,18 +66,19 @@ main { padding: 12px 12px 4px; max-width: 900px; margin: 0 auto; }
   width: 100%; min-height: 44px; padding: 10px 12px; border-radius: var(--radius);
   border: 1px solid var(--line); background: var(--bg2);
 }
-.list-head, .price-list li > button {
+.list-head, .price-list li > .row {
   display: grid; grid-template-columns: 26px minmax(0, 1.6fr) minmax(0, 1.3fr) 66px 66px 72px; align-items: center; gap: 6px;
 }
 .list-head { color: var(--muted); font-size: 12px; padding: 10px 6px 4px; }
 .list-head span:nth-child(n+3) { text-align: right; }
 .list-head::after { content: ""; }
 .price-list { list-style: none; margin: 0; padding: 0; }
-.price-list li > button {
+.price-list li > .row {
   width: 100%; min-height: 52px; padding: 6px; border: 0; border-bottom: 1px solid var(--line);
   background: none; text-align: left; cursor: pointer;
 }
-.price-list li > button:active { background: var(--bg2); }
+.price-list li > .row.nochart { cursor: default; }
+.price-list li > button.row:active { background: var(--bg2); }
 .rank { color: var(--muted); font-size: 12px; }
 .coin { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .coin img { width: 24px; height: 24px; border-radius: 50%; flex: none; background: var(--bg2); }
@@ -89,13 +90,13 @@ main { padding: 12px 12px 4px; max-width: 900px; margin: 0 auto; }
 .down { color: var(--down); }
 .spark { width: 72px; height: 28px; display: block; justify-self: end; }
 @media (max-width: 420px) {
-  .list-head, .price-list li > button { grid-template-columns: 18px minmax(0, 1fr) max-content 58px 58px; gap: 5px; }
+  .list-head, .price-list li > .row { grid-template-columns: 18px minmax(0, 1fr) max-content 58px 58px; gap: 5px; }
   .price-list .num { font-size: 14px; }
   .spark { display: none; }
   .list-head::after { display: none; }
 }
 @media (max-width: 340px) {
-  .list-head, .price-list li > button { grid-template-columns: 18px minmax(0, 1fr) max-content 58px; }
+  .list-head, .price-list li > .row { grid-template-columns: 18px minmax(0, 1fr) max-content 58px; }
   .col-7d, .c7d { display: none; }
 }
 

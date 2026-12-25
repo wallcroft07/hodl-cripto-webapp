@@ -12,6 +12,7 @@
       symbol: 'Moneda', timeframe: 'Temporalidad', period: 'Periodo',
       chartNote: 'Velas de Binance (par USDT), hora local. Pellizca para hacer zoom y arrastra para moverte.',
       hmHint: 'Top 50 sin estables · tamaño según capitalización',
+      hmHintFallback: 'Monedas de Binance · tamaño según volumen 24 h (CoinGecko no responde)',
       fng: 'Miedo y codicia', global: 'Mercado global', funding: 'Funding de BTC',
       footer: 'Datos: Binance, CoinGecko, alternative.me · no es asesoramiento · <a href="https://t.me/hodl_cripto_bot" target="_blank" rel="noopener">@hodl_cripto_bot</a>',
       tvCredit: 'Gráficos: <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> (Apache-2.0)',
@@ -25,6 +26,7 @@
       btcDom: 'Dominancia BTC', ethDom: 'Dominancia ETH', others: 'Resto',
       lastRate: 'Último (8 h)', avg7d: 'Media 7 días', annual: 'Anualizado (7 d)', nextFunding: 'Próximo cobro',
       fundingNote: 'Perpetuo BTCUSDT de Binance. Positivo: los largos pagan a los cortos.',
+      fundingNoteOkx: 'Perpetuo BTC-USDT de OKX (Binance no responde). Positivo: los largos pagan a los cortos.',
       fundingHot: 'caliente', fundingNeutral: 'normal', fundingCold: 'negativo',
       'fng.Extreme Fear': 'Miedo extremo', 'fng.Fear': 'Miedo', 'fng.Neutral': 'Neutral',
       'fng.Greed': 'Codicia', 'fng.Extreme Greed': 'Codicia extrema',
@@ -37,6 +39,7 @@
       symbol: 'Coin', timeframe: 'Timeframe', period: 'Period',
       chartNote: 'Binance candles (USDT pair), local time. Pinch to zoom and drag to pan.',
       hmHint: 'Top 50 ex-stablecoins · size by market cap',
+      hmHintFallback: 'Binance coins · size by 24h volume (CoinGecko not responding)',
       fng: 'Fear & Greed', global: 'Global market', funding: 'BTC funding',
       footer: 'Data: Binance, CoinGecko, alternative.me · not financial advice · <a href="https://t.me/hodl_cripto_bot" target="_blank" rel="noopener">@hodl_cripto_bot</a>',
       tvCredit: 'Charts: <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a> (Apache-2.0)',
@@ -50,6 +53,7 @@
       btcDom: 'BTC dominance', ethDom: 'ETH dominance', others: 'Others',
       lastRate: 'Last (8h)', avg7d: '7-day average', annual: 'Annualized (7d)', nextFunding: 'Next payment',
       fundingNote: 'Binance BTCUSDT perpetual. Positive: longs pay shorts.',
+      fundingNoteOkx: 'OKX BTC-USDT perpetual (Binance not responding). Positive: longs pay shorts.',
       fundingHot: 'hot', fundingNeutral: 'normal', fundingCold: 'negative',
       'fng.Extreme Fear': 'Extreme fear', 'fng.Fear': 'Fear', 'fng.Neutral': 'Neutral',
       'fng.Greed': 'Greed', 'fng.Extreme Greed': 'Extreme greed',
@@ -93,9 +97,19 @@
   function nf(min, max) {
     var k = min + ':' + max;
     if (!nfCache[k]) {
-      var o = { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: 'always' };
-      try { nfCache[k] = new Intl.NumberFormat('es-ES', o); }
-      catch (e) { o.useGrouping = true; nfCache[k] = new Intl.NumberFormat('es-ES', o); }
+      var o = { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: 'always' }, f;
+      try { f = new Intl.NumberFormat('es-ES', o); }
+      catch (e) { o.useGrouping = true; f = new Intl.NumberFormat('es-ES', o); }
+      // Motores sin useGrouping:'always' (Safari < 15.4) lo leen como true y es-ES no agrupa 4 cifras: 8432 → 8.432 a mano
+      if (f.format(1000) === '1000') {
+        var plain = new Intl.NumberFormat('es-ES', { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: false });
+        f = { format: function (n) {
+          var parts = plain.format(n).split(',');
+          parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+          return parts.join(',');
+        } };
+      }
+      nfCache[k] = f;
     }
     return nfCache[k];
   }
@@ -272,7 +286,12 @@
     });
   }
   function loadBinanceFallback() {
-    var urls = BINANCE_SPOT.map(function (h) { return h + '/api/v3/ticker/24hr?type=MINI'; });
+    // Solo los símbolos de la lista (~14 KB en vez de ~1 MB). binance.us no tiene todos y con uno
+    // inexistente responde 400 a toda la lista: allí va el ticker completo, que es pequeño.
+    var syms = encodeURIComponent(JSON.stringify(FALLBACK_SYMS.map(function (s) { return s + 'USDT'; })));
+    var urls = BINANCE_SPOT.map(function (h) {
+      return h + '/api/v3/ticker/24hr?type=MINI' + (/binance\.us$/.test(h) ? '' : '&symbols=' + syms);
+    });
     return firstOk(urls, 15000).then(function (rows) {
       var by = {};
       rows.forEach(function (r) { if (/USDT$/.test(r.symbol)) by[r.symbol.slice(0, -4)] = r; });
@@ -329,13 +348,16 @@
     list.innerHTML = coins.map(function (c) {
       var spark = sparkSvg(c.spark, c.spark.length > 1 && c.spark[c.spark.length - 1] >= c.spark[0]);
       var img = c.img ? '<img src="' + esc(c.img) + '" alt="" loading="lazy" decoding="async" width="24" height="24">' : '';
-      return '<li><button type="button" data-sym="' + esc(c.sym) + '" aria-label="' + esc(t('openChart', { s: c.sym })) + '">' +
+      // Estables y envueltas no tienen par USDT en Binance: fila sin botón de gráfico
+      var tag = NO_CHART[c.sym] ? 'div' : 'button';
+      var attrs = NO_CHART[c.sym] ? ' class="row nochart"' : ' class="row" type="button" data-sym="' + esc(c.sym) + '" aria-label="' + esc(t('openChart', { s: c.sym })) + '"';
+      return '<li><' + tag + attrs + '>' +
         '<span class="rank">' + esc(c.rank || '') + '</span>' +
         '<span class="coin">' + img + '<span class="coin-txt"><div class="coin-sym">' + esc(c.sym) + '</div><div class="coin-name">' + esc(c.name) + '</div></span></span>' +
         '<span class="num">' + fmtUsdPrice(c.price) + '</span>' +
         '<span class="num ' + cls(c.ch24) + '">' + fmtPct(c.ch24, 2, true) + '</span>' +
         '<span class="num c7d ' + cls(c.ch7) + '">' + fmtPct(c.ch7, 2, true) + '</span>' +
-        spark + '</button></li>';
+        spark + '</' + tag + '></li>';
     }).join('');
     var st = $('prices-status');
     if (!coins.length) st.textContent = t('noResults', { q: q });
@@ -445,12 +467,30 @@
       return h + '/api/v3/klines?symbol=' + encodeURIComponent(chartSym + 'USDT') + '&interval=' + chartTf + '&limit=' + limit;
     });
   }
+  // Fuera de api.binance.com, el 400 de un par inexistente llega sin cabecera CORS: el navegador lo da como
+  // error de red sin status. Si ese host contesta a /ping, el fallo era el par: se trata como 400.
+  function fetchKlines(limit) {
+    var hosts = BINANCE_SPOT.slice(), i = 0, lastErr;
+    function next() {
+      if (i >= hosts.length) return Promise.reject(lastErr || new Error('sin fuentes'));
+      var h = hosts[i++];
+      var url = h + '/api/v3/klines?symbol=' + encodeURIComponent(chartSym + 'USDT') + '&interval=' + chartTf + '&limit=' + limit;
+      return fetchJson(url, 12000).catch(function (e) {
+        if (e.status === 400) throw e;
+        if (e.status) { lastErr = e; return next(); }
+        return fetchJson(h + '/api/v3/ping', 5000).then(function () {
+          var bad = new Error('par inexistente'); bad.status = 400; throw bad;
+        }, function () { lastErr = e; return next(); });
+      });
+    }
+    return next();
+  }
   function loadChart() {
     var st = $('chart-status');
     if (!ensureChart()) { showStatus(st, t('errChart'), loadChart); return; }
     var req = ++chartReq;
     st.textContent = t('loading');
-    firstOk(klineUrls(500), 12000).then(function (rows) {
+    fetchKlines(500).then(function (rows) {
       if (req !== chartReq) return;
       if (!Array.isArray(rows) || !rows.length) throw new Error('vacío');
       lastBars = parseKlines(rows);
@@ -533,12 +573,14 @@
     return [n >> 16 & 255, n >> 8 & 255, n & 255];
   }
   function tileColor(pct, cap) {
-    var neutral = scheme() === 'light' ? [140, 150, 165] : [42, 50, 66];
+    // Tema claro: neutro y verde/rojo más oscuros para que el texto blanco pase de 4,5:1
+    var light = scheme() === 'light';
+    var neutral = light ? [96, 106, 122] : [42, 50, 66];
     if (!ok(pct)) return 'rgb(' + neutral.join(',') + ')';
     var k = Math.min(1, Math.abs(pct) / cap);
     k = 0.25 + 0.75 * Math.sqrt(k);
     if (Math.abs(pct) < 0.05) k = 0;
-    var target = hex2rgb(pct >= 0 ? '#16c784' : '#ea3943');
+    var target = hex2rgb(pct >= 0 ? (light ? '#0a7f4f' : '#16c784') : (light ? '#d62f3a' : '#ea3943'));
     var c = neutral.map(function (n, i) { return Math.round(n + (target[i] - n) * k); });
     return 'rgb(' + c.join(',') + ')';
   }
@@ -548,6 +590,16 @@
     var W = box.clientWidth, H = box.clientHeight;
     if (!W || !H) return;
     var coins = lastMarkets.v.coins.filter(function (c) { return ok(c.cap) && c.cap > 0 && !isStable(c); }).slice(0, 50);
+    // Respaldo de Binance: sin 7d (todo saldría gris) y tamaño por volumen, no capitalización
+    var fb = lastMarkets.v.src === 'binance';
+    var b7 = document.querySelector('#hm-period [data-p="7d"]');
+    if (b7) b7.hidden = fb;
+    if (fb && hmPeriod === '7d') {
+      hmPeriod = '24h';
+      document.querySelectorAll('#hm-period button').forEach(function (x) { x.setAttribute('aria-checked', x.dataset.p === '24h' ? 'true' : 'false'); });
+    }
+    var hint = document.querySelector('[data-i18n="hmHint"]');
+    if (hint) hint.textContent = t(fb ? 'hmHintFallback' : 'hmHint');
     var key = hmPeriod === '7d' ? 'ch7' : 'ch24';
     var capPct = hmPeriod === '7d' ? 20 : 8;
     var rects = squarify(coins.map(function (c) { return Math.sqrt(c.cap); }), 0, 0, W, H);
@@ -615,26 +667,44 @@
   function loadFunding(force) {
     cardLoading('card-funding');
     cached('funding', 120000, function () {
+      function mean(rates) {
+        rates = rates.filter(ok);
+        return rates.length ? rates.reduce(function (a, b) { return a + b; }, 0) / rates.length : null;
+      }
+      // Binance futuros da 451 en EE. UU. y otras regiones: respaldo OKX (pública, con CORS, también cada 8 h)
       return Promise.all([
         fetchJson('https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT', 10000),
         fetchJson('https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=21', 10000)
       ]).then(function (res) {
         var p = res[0], hist = res[1];
-        var rates = (Array.isArray(hist) ? hist : []).map(function (h) { return +h.fundingRate; }).filter(ok);
-        var avg = rates.length ? rates.reduce(function (a, b) { return a + b; }, 0) / rates.length : null;
-        return { last: +p.lastFundingRate, next: +p.nextFundingTime, avg: avg };
+        if (!p || !ok(+p.lastFundingRate)) throw new Error('vacío');
+        return { src: 'binance', last: +p.lastFundingRate, next: +p.nextFundingTime,
+          avg: mean((Array.isArray(hist) ? hist : []).map(function (h) { return +h.fundingRate; })) };
+      }).catch(function () {
+        var okx = 'https://www.okx.com/api/v5/public/';
+        return Promise.all([
+          fetchJson(okx + 'funding-rate?instId=BTC-USDT-SWAP', 10000),
+          fetchJson(okx + 'funding-rate-history?instId=BTC-USDT-SWAP&limit=21', 10000)
+        ]).then(function (res) {
+          var cur = res[0] && Array.isArray(res[0].data) ? res[0].data[0] : null;
+          var hist = res[1] && Array.isArray(res[1].data) ? res[1].data : [];
+          if (!cur || !ok(+cur.fundingRate)) throw new Error('vacío');
+          return { src: 'okx', last: +cur.fundingRate, next: +cur.fundingTime,
+            avg: mean(hist.map(function (h) { return +(h.realizedRate || h.fundingRate); })) };
+        });
       });
     }, force).then(function (r) {
       var f = r.v;
       var annual = ok(f.avg) ? f.avg * 3 * 365 * 100 : null;
       var mood = !ok(annual) ? '' : annual < 0 ? t('fundingCold') : annual > 20 ? t('fundingHot') : t('fundingNeutral');
       document.querySelector('#card-funding .card-body').innerHTML =
-        '<div class="big ' + cls(f.last) + '">' + fmtPct(f.last * 100, 4, true) + '</div>' +
+        '<div class="big ' + cls(f.last * 100) + '">' + fmtPct(f.last * 100, 4, true) + '</div>' +
         '<dl class="kv"><dt>' + esc(t('lastRate')) + '</dt><dd>' + fmtPct(f.last * 100, 4, true) + '</dd>' +
         '<dt>' + esc(t('avg7d')) + '</dt><dd>' + fmtPct(ok(f.avg) ? f.avg * 100 : null, 4, true) + '</dd>' +
         '<dt>' + esc(t('annual')) + '</dt><dd class="' + cls(annual) + '">' + fmtPct(annual, 1, true) + (mood ? ' · ' + esc(mood) : '') + '</dd>' +
         '<dt>' + esc(t('nextFunding')) + '</dt><dd>' + (ok(f.next) && f.next > 0 ? esc(fmtDateTime(new Date(f.next))) : NA) + '</dd></dl>' +
-        '<p class="note">' + esc(t('fundingNote')) + '</p>';
+        '<p class="note">' + esc(t(f.src === 'okx' ? 'fundingNoteOkx' : 'fundingNote')) + '</p>' +
+        (r.stale ? '<p class="note">' + esc(t('stale', { a: fmtAge(Date.now() - r.t) })) + '</p>' : '');
     }, function () { cardError('card-funding', function () { loadFunding(true); }); });
   }
   var summaryLoaded = false;
@@ -678,7 +748,7 @@
     $('search').addEventListener('input', renderPrices);
     $('price-list').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-sym]');
-      if (b) openChart(b.dataset.sym);
+      if (b && !NO_CHART[b.dataset.sym]) openChart(b.dataset.sym);
     });
     function tileOpen(e) {
       var el = e.target.closest('.tile');
