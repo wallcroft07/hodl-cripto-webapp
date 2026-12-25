@@ -21,20 +21,11 @@ Abrir `http://localhost:8080/`. Fuera de Telegram funciona igual (tema oscuro, e
 Parámetros útiles: `?lang=en`, `?theme=light`, `?view=chart|heatmap|summary`, `?sym=ETH`.
 Dentro de Telegram toma el idioma del usuario (`language_code` en* → inglés), los colores del tema claro y el botón Atrás.
 
-## Fuentes de datos
+## Datos
 
-Solo APIs públicas, sin clave y con CORS (`Access-Control-Allow-Origin: *`):
+Solo APIs públicas, sin clave y con CORS (sin backend ni tokens). Los precios se guardan en `localStorage` (cache 120 s).
 
-| Dato | Endpoint |
-|---|---|
-| Precios, mapa, sparklines | CoinGecko `/api/v3/coins/markets` (una llamada, cache 120 s en `localStorage`) |
-| Respaldo de precios | Binance `/api/v3/ticker/24hr?type=MINI` (sin 7 d ni capitalización) |
-| Velas | Binance `api.binance.com/api/v3/klines` → `data-api.binance.vision` → `api.binance.us` |
-| Miedo y codicia | alternative.me `/fng/` |
-| Cap. total y dominancia | CoinGecko `/api/v3/global` |
-| Funding BTC | Binance Futures `fapi/v1/premiumIndex` y `fapi/v1/fundingRate` |
-
-Si una fuente cae se muestra la última copia guardada (marcada) o un aviso con botón de reintento; el resto sigue funcionando.
+Si un dato no llega se muestra la última copia guardada (marcada) o un aviso con botón de reintento; el resto sigue funcionando.
 
 No es asesoramiento financiero.
 
@@ -42,4 +33,4 @@ No es asesoramiento financiero.
 
 - Código propio: [MIT](LICENSE).
 - `vendor/lightweight-charts/`: TradingView Lightweight Charts™ v5.4.0, Apache-2.0 (ver su `LICENSE` y `NOTICE`).
-  Copyright (c) 2025 TradingView, Inc. — https://www.tradingview.com/ (enlace en el gráfico y en el pie de la página).
+  Copyright (c) 2025 TradingView, Inc. — https://www.tradingview.com/ (atribución: el logo enlazado de TradingView en el gráfico, obligatorio por la licencia).

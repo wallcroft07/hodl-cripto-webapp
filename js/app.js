@@ -1,5 +1,5 @@
 /* HODL Cripto · panel de mercado (Mini App de Telegram de @hodl_cripto_bot).
- * JS plano sin build. Fuentes públicas sin clave y con CORS: CoinGecko, Binance, alternative.me. */
+ * JS plano sin build. Solo APIs públicas sin clave y con CORS. */
 (function () {
   'use strict';
 
@@ -12,7 +12,7 @@
       symbol: 'Moneda', timeframe: 'Temporalidad', period: 'Periodo',
       chartNote: 'Velas del par USDT, hora local. Pellizca para hacer zoom y arrastra para moverte.',
       hmHint: 'Top 50 sin estables · tamaño según capitalización',
-      hmHintFallback: 'Datos alternativos · tamaño según volumen 24 h',
+      hmHintFallback: 'Top 50 sin estables · tamaño según volumen 24 h',
       fng: 'Miedo y codicia', global: 'Mercado global', funding: 'Funding de BTC',
       footer: 'No es asesoramiento · <a href="https://t.me/hodl_cripto_bot" target="_blank" rel="noopener">@hodl_cripto_bot</a>',
       loading: 'Cargando…', retry: 'Reintentar', noResults: 'Sin resultados para «{q}».',
@@ -38,7 +38,7 @@
       symbol: 'Coin', timeframe: 'Timeframe', period: 'Period',
       chartNote: 'USDT pair candles, local time. Pinch to zoom and drag to pan.',
       hmHint: 'Top 50 ex-stablecoins · size by market cap',
-      hmHintFallback: 'Alternative data · size by 24h volume',
+      hmHintFallback: 'Top 50 ex-stablecoins · size by 24h volume',
       fng: 'Fear & Greed', global: 'Global market', funding: 'BTC funding',
       footer: 'Not financial advice · <a href="https://t.me/hodl_cripto_bot" target="_blank" rel="noopener">@hodl_cripto_bot</a>',
       loading: 'Loading…', retry: 'Retry', noResults: 'No results for “{q}”.',
@@ -401,7 +401,7 @@
     if (!chart) return;
     var text = cssVar('--muted'), line = cssVar('--line'), bg = cssVar('--bg');
     chart.applyOptions({
-      layout: { background: { type: 'solid', color: bg }, textColor: text, attributionLogo: true },
+      layout: { background: { type: 'solid', color: bg }, textColor: text, attributionLogo: true }, // obligatorio (Apache-2.0 + NOTICE de TradingView): única atribución, no quitar
       grid: { vertLines: { color: line }, horzLines: { color: line } },
       rightPriceScale: { borderColor: line },
       timeScale: { borderColor: line }
@@ -613,8 +613,8 @@
         'px;background:' + tileColor(pct, capPct) + ';--fs:' + fs.toFixed(0) + 'px"><b>' + esc(c.sym) + '</b><span>' + fmtPct(pct, 1, true) + '</span></div>';
     }).join('');
     var st = $('heatmap-status');
-    if (lastMarkets.v.src === 'binance') st.textContent = t('fallback');
-    else if (lastMarkets.stale) st.textContent = t('stale', { a: fmtAge(Date.now() - lastMarkets.t) });
+    if (lastMarkets.stale) st.textContent = t('stale', { a: fmtAge(Date.now() - lastMarkets.t) });
+    else if (lastMarkets.v.src === 'binance') st.textContent = t('fallback');
     else st.textContent = '';
   }
 
