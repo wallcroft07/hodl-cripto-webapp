@@ -286,3 +286,54 @@ main { padding: 12px 12px 4px; max-width: 900px; margin: 0 auto; }
 .cmp-sym { grid-area: s; }
 .cmp-legend .num { grid-area: v; font-weight: 700; }
 .cmp-legend small { grid-area: x; color: var(--muted); font-size: 12px; }
+
+/* ---------- enlaces de tarjetas ---------- */
+.card-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 12px; }
+
+/* ---------- derivados ---------- */
+.drv-sum { margin: 0 2px 10px; }
+.drv-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+.drv { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 14px; }
+.drv th, .drv td { padding: 0 8px; border-bottom: 1px solid var(--line); text-align: left; }
+.drv tbody tr:last-child > * { border-bottom: 0; }
+.drv thead th { padding: 0; background: var(--bg2); font-size: 12px; }
+.drv thead th button {
+  width: 100%; min-height: 44px; padding: 0 8px; border: 0; background: none; cursor: pointer; color: var(--muted);
+  font-weight: 600; text-align: inherit; white-space: nowrap;
+}
+.drv thead th[aria-sort="ascending"] button, .drv thead th[aria-sort="descending"] button { color: var(--text); }
+.drv-arrow { font-size: 9px; margin-left: 3px; }
+.drv .num { text-align: right; }
+.drv td small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
+.drv td.up small, .drv td.down small { color: var(--muted); }
+.drv tbody tr { cursor: pointer; }
+.drv tbody tr:active, .drv tbody tr:hover { background: var(--bg2); }
+.drv tbody th { padding: 0; }
+.drv-coin { min-height: 48px; min-width: 56px; padding: 0 8px; border: 0; background: none; font-weight: 700; cursor: pointer; text-align: left; }
+@media (max-width: 380px) { .drv { font-size: 13px; } .drv th, .drv td { padding: 0 5px; } .drv thead th button { padding: 0 5px; } }
+.drv-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; min-height: 20px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+.drv-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.drv-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.drv-legend b { color: var(--text); }
+.drv-legend b.up { color: var(--up); }
+.drv-legend b.down { color: var(--down); }
+.drv-when { color: var(--text); font-weight: 600; }
+.drv-chart { height: min(78vh, 600px); min-height: 440px; }
+@media (max-width: 420px) { .drv-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---------- miedo y codicia histórico ---------- */
+.fng-top { margin-bottom: 8px; }
+.fng-lbl { font-size: 18px; }
+.fng-sub { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.fng-read { min-height: 20px; font-size: 14px; color: var(--muted); margin-bottom: 4px; font-variant-numeric: tabular-nums; }
+.fng-read b { color: var(--text); }
+.fng-val { font-weight: 800; }
+.fng-wrap { touch-action: pan-y; height: 240px; }
+.fng-wrap svg { display: block; }
+.fng-legend { margin: 8px 2px 12px; }
+.fng-cards { margin-top: 4px; }
+.fng-bar span { background: none; }
+.fng-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.kv dd small.fng-pct { display: inline; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.fng-cards dl { margin: 0; }
+.fng-cards .fng-bar + dl { margin-top: 10px; }

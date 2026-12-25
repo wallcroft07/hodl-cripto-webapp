@@ -14,7 +14,7 @@
       favNote: 'Las favoritas se guardan solo en este dispositivo.', openCoin: 'Ver ficha de {s}', noMarket: 'fuera del top 50',
       'more.title': 'Más herramientas', 'more.convert': 'Conversor', 'more.convertD': 'Cripto a dólares o euros, y entre criptos',
       'more.favs': 'Favoritas', 'more.favsD': 'Tus monedas fijadas arriba en Precios', 'more.fng': 'Miedo y codicia',
-      'more.fngD': 'Sentimiento del mercado, mercado global y funding',
+      'more.fngD': 'Histórico de 1 año con zonas, media y extremos', fngHistory: 'Ver histórico', derivsLink: 'Derivados de las principales',
       search: 'Buscar moneda', searchPh: 'Buscar (btc, ethereum…)', 'col.coin': 'Moneda', 'col.price': 'Precio',
       symbol: 'Moneda', timeframe: 'Temporalidad', period: 'Periodo',
       chartNote: 'Velas del par USDT, hora local. Pellizca para hacer zoom y arrastra para moverte.',
@@ -47,7 +47,7 @@
       favNote: 'Favorites are saved on this device only.', openCoin: 'Open {s} details', noMarket: 'outside the top 50',
       'more.title': 'More tools', 'more.convert': 'Converter', 'more.convertD': 'Crypto to dollars or euros, and between cryptos',
       'more.favs': 'Favorites', 'more.favsD': 'Your coins pinned to the top of Prices', 'more.fng': 'Fear & Greed',
-      'more.fngD': 'Market sentiment, global market and funding',
+      'more.fngD': '1-year history with zones, average and extremes', fngHistory: 'View history', derivsLink: 'Derivatives of the majors',
       search: 'Search coin', searchPh: 'Search (btc, ethereum…)', 'col.coin': 'Coin', 'col.price': 'Price',
       symbol: 'Coin', timeframe: 'Timeframe', period: 'Period',
       chartNote: 'USDT pair candles, local time. Pinch to zoom and drag to pan.',
@@ -711,6 +711,10 @@
   }
 
   // ---------- vista: resumen ----------
+  // Botón de una tarjeta a su vista detallada (solo si el módulo de esa vista está cargado)
+  function cardLink(view, key) {
+    return VIEWS[view] ? '<button type="button" class="btn btn-2 card-link" data-go="' + view + '">' + esc(t(key)) + ' <span aria-hidden="true">›</span></button>' : '';
+  }
   function cardError(id, retry) { showStatus(document.querySelector('#' + id + ' .card-body'), t('errCard'), retry); }
   function cardLoading(id) { document.querySelector('#' + id + ' .card-body').innerHTML = '<div class="status">' + esc(t('loading')) + '</div>'; }
 
@@ -728,7 +732,8 @@
         '<div class="big">' + fmtNum(now.v, 0) + ' <span style="font-size:18px">' + label(now) + '</span></div>' +
         '<div class="gauge" role="img" aria-label="' + esc(fmtNum(now.v, 0) + '/100') + '"><i style="left:' + Math.max(0, Math.min(100, now.v)) + '%"></i></div>' +
         '<dl class="kv"><dt>' + esc(t('yesterday')) + '</dt><dd>' + (d[1] ? fmtNum(d[1].v, 0) + ' · ' + label(d[1]) : NA) + '</dd>' +
-        '<dt>' + esc(t('lastWeek')) + '</dt><dd>' + (d[7] ? fmtNum(d[7].v, 0) + ' · ' + label(d[7]) : NA) + '</dd></dl>';
+        '<dt>' + esc(t('lastWeek')) + '</dt><dd>' + (d[7] ? fmtNum(d[7].v, 0) + ' · ' + label(d[7]) : NA) + '</dd></dl>' +
+        cardLink('fng', 'fngHistory');
     }, function () { cardError('card-fng', function () { loadFng(true); }); });
   }
   function loadGlobal(force) {
@@ -794,7 +799,8 @@
         '<dt>' + esc(t('annual')) + '</dt><dd class="' + cls(annual) + '">' + fmtPct(annual, 1, true) + (mood ? ' · ' + esc(mood) : '') + '</dd>' +
         '<dt>' + esc(t('nextFunding')) + '</dt><dd>' + (ok(f.next) && f.next > 0 ? esc(fmtDateTime(new Date(f.next))) : NA) + '</dd></dl>' +
         '<p class="note">' + esc(t(f.src === 'okx' ? 'fundingNoteOkx' : 'fundingNote')) + '</p>' +
-        (r.stale ? '<p class="note">' + esc(t('stale', { a: fmtAge(Date.now() - r.t) })) + '</p>' : '');
+        (r.stale ? '<p class="note">' + esc(t('stale', { a: fmtAge(Date.now() - r.t) })) + '</p>' : '') +
+        cardLink('derivs', 'derivsLink');
     }, function () { cardError('card-funding', function () { loadFunding(true); }); });
   }
   var summaryLoaded = false;
@@ -806,7 +812,7 @@
   var TABS = ['prices', 'chart', 'heatmap', 'summary', 'more'];
   var VIEWS = {};
   // Vistas pedidas por ?view= que aún viven dentro de otra: [vista, id del bloque al que bajar]
-  var ALIASES = { fng: ['summary', 'card-fng'], derivs: ['summary', 'card-funding'], favs: ['prices'], favorites: ['prices'] };
+  var ALIASES = { favs: ['prices'], favorites: ['prices'] };
   var currentView = 'prices';
   var chartLoaded = false;
   var navStack = [];
@@ -851,8 +857,10 @@
     if (currentView !== 'prices') showView(TABS.indexOf(currentView) < 0 ? tabOf(currentView) : 'prices', { back: true });
   }
   // ?view=coin&sym=ETH o start_param de Telegram (solo [A-Za-z0-9_-]): coin-ETH, chart_SOL, convert…
-  function route(view, sym) {
+  // opts.push (botones data-go): recordar la vista de origen para volver a ella con Atrás
+  function route(view, sym, opts) {
     view = String(view || '').toLowerCase();
+    var push = !!(opts && opts.push);
     if (sym) sym = String(sym).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
     var al = ALIASES[view];
     if (al) {
@@ -862,8 +870,9 @@
       return;
     }
     if (view === 'chart' && sym) { openChart(sym); return; }
-    if (VIEWS[view] && VIEWS[view].route) { VIEWS[view].route({ sym: sym }); return; }
-    if (TABS.indexOf(view) >= 0 || VIEWS[view]) showView(view);
+    if (VIEWS[view] && VIEWS[view].route) { VIEWS[view].route({ sym: sym, push: push }); return; }
+    if (TABS.indexOf(view) >= 0) showView(view);
+    else if (VIEWS[view]) showView(view, { push: push });
   }
 
   function bind() {
@@ -919,7 +928,7 @@
       if (!b) return;
       e.preventDefault();
       if (b.dataset.go === 'back') { goBack(); return; }
-      route(b.dataset.go);
+      route(b.dataset.go, b.dataset.sym, { push: true });
     });
     $('refresh').addEventListener('click', function () {
       var b = $('refresh'); b.classList.add('spin');

@@ -11,9 +11,17 @@ Mini App de Telegram (Web App) de [@hodl_cripto_bot](https://t.me/hodl_cripto_bo
   (más velas previas de calentamiento, para que las medias largas salgan completas) y la leyenda da sus valores en la cruceta.
 - **Comparador**: de 2 a 5 monedas en base 100 (7d con velas de 4 h; 30d, 90d y 1a diarias), con buscador, leyenda de mejor a peor
   con la variación y la mayor caída del periodo. Desde Más o el botón «Comparar» de la ficha.
+- **Derivados**: tabla de los perpetuos USDT de 15 monedas principales con funding (tipo del próximo cobro y anualizado
+  según su intervalo), interés abierto en USD y su variación en 24 h, y ratio largos/cortos de cuentas; ordenable por
+  columna (se recuerda). Tocar una moneda abre sus gráficos de 30 días en paneles con el mismo eje de tiempo: funding de
+  cada cobro, interés abierto (diario o 4 h) y largos/cortos. Peticiones por moneda en lotes de 5, cache 3–5 min, con
+  una fuente alternativa si la principal no responde (bloqueo regional).
+- **Miedo y codicia histórico**: gráfico de 1 año o 90 días con las cinco zonas coloreadas (toca o arrastra para ver
+  cada día; flechas con teclado), valor de hoy, media de 30 días, media, máximo y mínimo del periodo, hace 1 año y días
+  en cada zona. Una llamada, cache 1 h. Enlazado desde la tarjeta de Resumen.
 - **Mapa**: mapa de calor (treemap) del top 50, 24 h o 7 d.
-- **Resumen**: Miedo y codicia, capitalización total y dominancia BTC/ETH, funding de BTC.
-- **Más**: comparador, conversor (cripto ↔ USD/EUR y entre criptos, con los precios de la lista ya cargada; coma o punto decimal), favoritas y miedo y codicia.
+- **Resumen**: Miedo y codicia (con enlace al histórico), capitalización total y dominancia BTC/ETH, funding de BTC (con enlace a Derivados).
+- **Más**: comparador, conversor (cripto ↔ USD/EUR y entre criptos, con los precios de la lista ya cargada; coma o punto decimal), favoritas, derivados y miedo y codicia.
 
 Publicada en **https://wallcroft07.github.io/hodl-cripto-webapp/**.
 
@@ -22,7 +30,7 @@ Publicada en **https://wallcroft07.github.io/hodl-cripto-webapp/**.
 Sin build: HTML, CSS y JS planos. `js/app.js` es el núcleo (formato, red, cache, navegación, precios, gráfico, mapa,
 resumen y favoritas) y expone `window.HC`; cada sección extra es un módulo `js/<sección>.js` cargado con `defer` que se
 registra con `HC.registerView(...)` (`js/coin.js`: ficha, `js/convert.js`: conversor, `js/compare.js`: comparador,
-`js/chartind.js`: indicadores del gráfico). Los cálculos de los indicadores son puros, en `js/indicators.js`; se prueban con
+`js/chartind.js`: indicadores del gráfico, `js/derivs.js`: derivados, `js/fng.js`: miedo y codicia histórico). Los cálculos de los indicadores son puros, en `js/indicators.js`; se prueban con
 `node tools/test-indicators.mjs` (valores conocidos de SMA, EMA, Bollinger, RSI y MACD).
 
 ```sh
@@ -30,9 +38,9 @@ npx http-server -p 8080 .      # o: python -m http.server 8080
 ```
 
 Abrir `http://localhost:8080/`. Fuera de Telegram funciona igual (tema oscuro, español).
-Parámetros útiles: `?lang=en`, `?theme=light`, `?view=prices|chart|heatmap|summary|more|coin|compare|convert|fng|favs`, `?sym=ETH`
-(p. ej. `?view=coin&sym=ETH`, `?view=chart&sym=SOL`, `?view=compare&sym=SOL` = SOL frente a BTC). Con `startapp` de Telegram
-(solo `[A-Za-z0-9_-]`): `coin-ETH`, `chart_SOL`, `compare-SOL`, `convert`.
+Parámetros útiles: `?lang=en`, `?theme=light`, `?view=prices|chart|heatmap|summary|more|coin|compare|convert|derivs|deriv|fng|favs`, `?sym=ETH`
+(p. ej. `?view=coin&sym=ETH`, `?view=chart&sym=SOL`, `?view=compare&sym=SOL` = SOL frente a BTC, `?view=derivs&sym=ETH` = gráficos
+de derivados de ETH). Con `startapp` de Telegram (solo `[A-Za-z0-9_-]`): `coin-ETH`, `chart_SOL`, `compare-SOL`, `deriv-ETH`, `convert`, `fng`.
 Dentro de Telegram toma el idioma del usuario (`language_code` en* → inglés), los colores del tema claro y el botón Atrás.
 
 ## Datos
