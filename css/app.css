@@ -337,3 +337,52 @@ main { padding: 12px 12px 4px; max-width: 900px; margin: 0 auto; }
 .kv dd small.fng-pct { display: inline; color: var(--muted); font-weight: 400; margin-left: 4px; }
 .fng-cards dl { margin: 0; }
 .fng-cards .fng-bar + dl { margin-top: 10px; }
+
+/* ---------- calendario macro ---------- */
+.mac-next { margin-bottom: 12px; }
+.mac-next .big { font-size: 30px; margin-top: 4px; }
+.mac-next-name { font-weight: 700; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+.mac-sub { color: var(--muted); font-size: 13px; }
+.mac-when { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.mac-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.mac-filters { margin-bottom: 4px; }
+.mac-past-btn { margin: 4px 0 8px; }
+.mac-week h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; margin: 14px 2px 4px; font-weight: 600; }
+.mac-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.mac-ev { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; min-height: 52px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.mac-ev:last-child { border-bottom: 0; }
+.mac-ev.past { opacity: 0.5; }
+.mac-ev.today { background: var(--bg2); }
+.mac-ev.next { box-shadow: inset 3px 0 0 var(--accent); }
+.mac-date { font-variant-numeric: tabular-nums; }
+.mac-date b, .mac-date span { display: block; }
+.mac-date span { color: var(--muted); font-size: 13px; }
+.mac-name { display: flex; align-items: center; gap: 6px; font-weight: 600; overflow-wrap: anywhere; }
+.mac-cd-s { color: var(--muted); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mac-ev.next .mac-cd-s { color: var(--text); font-weight: 600; }
+@media (max-width: 400px) {
+  .mac-ev { grid-template-columns: 92px minmax(0, 1fr); gap: 2px 8px; }
+  .mac-cd-s { grid-column: 2; text-align: left; }
+}
+
+/* ---------- red de Bitcoin ---------- */
+.net-unit { font-size: 15px; font-weight: 600; color: var(--muted); }
+.net-eta { margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
+.pbar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; margin: 10px 0 4px; }
+.pbar i { display: block; height: 100%; background: var(--accent); }
+.net-kv { margin: 10px 0 0; }
+.net-feegrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.net-fee { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 6px; text-align: center; font-variant-numeric: tabular-nums; min-width: 0; }
+.net-fee small { display: block; color: var(--muted); font-size: 11px; }
+.net-fee b { display: block; font-size: 24px; line-height: 1.2; }
+.net-fee .net-unit { display: block; font-size: 11px; }
+.net-cost { display: block; font-size: 13px; font-weight: 600; margin-top: 2px; }
+.net-h3 { font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; margin: 16px 2px 6px; font-weight: 600; }
+.net-blocks { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-variant-numeric: tabular-nums; }
+.net-blocks li { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr) minmax(0, 0.9fr) minmax(0, 0.8fr); gap: 6px; align-items: center; min-height: 44px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.net-blocks li:last-child { border-bottom: 0; }
+.net-blocks .net-bh { min-height: 34px; background: var(--bg2); color: var(--muted); font-size: 12px; }
+.net-blocks .net-bh span:nth-child(n+3) { text-align: right; }
+.net-blocks small { color: var(--muted); font-size: 12px; }
+@media (max-width: 380px) { .net-blocks li { font-size: 13px; padding: 6px 6px; } .net-blocks small { display: block; } .net-fee b { font-size: 20px; } }
+.net-fee small .net-fk { display: block; font-size: 12px; line-height: 1.3; color: var(--text); font-weight: 600; }
