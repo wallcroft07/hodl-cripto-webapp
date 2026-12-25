@@ -74,4 +74,27 @@ test('Mayor caída', () => {
   assert.equal(I.maxDrawdown([1, 2, 3]), 0);
 });
 
+test('Juego completo y recálculo de la última vela (en vivo)', () => {
+  const px = Array.from({ length: 400 }, (_, i) => 100 + 10 * Math.sin(i / 9) + i / 7 + ((i * 7919) % 13) / 5);
+  const s = I.suite(px);
+  const keys = ['sma50', 'sma200', 'ema21', 'bbUp', 'bbMid', 'bbLo', 'rsi', 'macd', 'signal', 'hist'];
+  // Igual que las funciones sueltas
+  near(s.sma200[399], I.sma(px, 200)[399], 1e-9, 'sma200');
+  near(s.rsi[399], I.rsi(px, 14)[399], 1e-9, 'rsi');
+  near(s.hist[399], I.macd(px, 12, 26, 9).hist[399], 1e-9, 'hist');
+  // Varios ticks de la vela en curso: el recálculo incremental coincide con el completo
+  for (const last of [131.5, 99.2, 140.01, px[399]]) {
+    const c = px.slice(); c[399] = last;
+    I.suiteLast(s, c);
+    const f = I.suite(c);
+    for (const k of keys) near(s[k][399], f[k][399], 1e-9, `${k} con cierre ${last}`);
+    for (const k of keys) assert.equal(s[k][398], f[k][398], `${k}[398] intacto`);
+  }
+  // Pocas velas (calentamiento): mismo resultado que el completo
+  const few = px.slice(0, 30), sf = I.suite(few); few[29] = 1;
+  I.suiteLast(sf, few);
+  const ff = I.suite(few);
+  for (const k of keys) { if (ff[k][29] == null) assert.equal(sf[k][29], null, k); else near(sf[k][29], ff[k][29], 1e-9, `${k} con 30 velas`); }
+});
+
 console.log(`${n} pruebas correctas`);

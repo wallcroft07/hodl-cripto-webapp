@@ -46,8 +46,8 @@
     <div class="list-head" aria-hidden="true">
       <span></span><span class="col-rank">#</span><span data-i18n="col.coin">Moneda</span><span data-i18n="col.price">Precio</span><span>24h</span><span class="col-7d">7d</span>
     </div>
-    <ol id="price-list" class="price-list" aria-live="polite"></ol>
-    <div id="prices-status" class="status"></div>
+    <ol id="price-list" class="price-list"></ol>
+    <div id="prices-status" class="status" role="status"></div>
   </section>
 
   <section id="view-chart" class="view" role="tabpanel" aria-labelledby="tab-chart" hidden>
@@ -64,7 +64,7 @@
         <button type="button" role="radio" data-tf="1w" aria-checked="false">1w</button>
       </div>
     </div>
-    <div class="chart-legend" id="chart-legend" aria-live="polite"></div>
+    <div class="chart-legend" id="chart-legend"></div>
     <div class="chart-wrap"><div id="chart" class="chart"></div></div>
     <div id="chart-status" class="status"></div>
     <p class="note" data-i18n="chartNote">Velas del par USDT, hora local. Pellizca para hacer zoom y arrastra para moverte.</p>
@@ -144,15 +144,15 @@
 
   <section id="view-summary" class="view" role="tabpanel" aria-labelledby="tab-summary" hidden>
     <div class="cards">
-      <article class="card" id="card-fng" aria-live="polite">
+      <article class="card" id="card-fng">
         <h2 data-i18n="fng">Miedo y codicia</h2>
         <div class="card-body"></div>
       </article>
-      <article class="card" id="card-global" aria-live="polite">
+      <article class="card" id="card-global">
         <h2 data-i18n="global">Mercado global</h2>
         <div class="card-body"></div>
       </article>
-      <article class="card" id="card-funding" aria-live="polite">
+      <article class="card" id="card-funding">
         <h2 data-i18n="funding">Funding de BTC</h2>
         <div class="card-body"></div>
       </article>
@@ -168,8 +168,12 @@
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <script src="vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
+<script src="js/config.js" defer></script>
+<script src="js/data.js" defer></script>
+<script src="js/sched.js" defer></script>
 <script src="js/indicators.js" defer></script>
 <script src="js/app.js" defer></script>
+<script src="js/live.js" defer></script>
 <script src="js/coin.js" defer></script>
 <script src="js/convert.js" defer></script>
 <script src="js/chartind.js" defer></script>

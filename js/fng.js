@@ -1,5 +1,6 @@
 /* Miedo y codicia histórico: 1 año (o 90 días) con las zonas coloreadas, valor actual, media de 30 días,
- * máximo/mínimo del periodo y reparto de días por zona. Una llamada (cache 1 h); gráfico SVG propio. */
+ * máximo/mínimo del periodo y reparto de días por zona. Una llamada (js/data.js), renovada cada 10 min con la vista
+ * abierta; gráfico SVG propio. */
 (function () {
   'use strict';
   var HC = window.HC;
@@ -36,18 +37,7 @@
   var period = '1y', built = false, data = null, req = 0, cursor = null, kbd = false;
   try { var sp = localStorage.getItem('hc-fngp'); if (sp === '90d' || sp === '1y') period = sp; } catch (e) { /* ignorar */ }
 
-  function load(force) {
-    return HC.cached('fngh', 3600000, function () {
-      return HC.fetchJson('https://api.alternative.me/fng/?limit=400', 12000).then(function (j) {
-        if (!j || !Array.isArray(j.data) || !j.data.length) throw new Error('vacío');
-        var out = j.data.map(function (d) { return [+d.timestamp, +d.value]; })
-          .filter(function (x) { return ok(x[0]) && ok(x[1]) && x[1] >= 0 && x[1] <= 100; });
-        out.sort(function (a, b) { return a[0] - b[0]; });
-        if (!out.length) throw new Error('vacío');
-        return out;
-      });
-    }, force);
-  }
+  function load(force) { return HC.data.get('fngHistory', null, { force: force }); }
   function fmtDay(sec, withYear) {
     var o = { day: 'numeric', month: 'short', timeZone: 'UTC' };
     if (withYear) o.year = 'numeric';
@@ -237,6 +227,7 @@
     return load(force).then(function (r) {
       if (my !== req) return;
       data = r;
+      HC.stamp('fng', r.t);
       st.textContent = r.stale ? t('stale', { a: HC.fmtAge(Date.now() - r.t) }) : '';
       render();
     }, function () {
@@ -250,6 +241,7 @@
     onShow: function () { show(false); },
     refresh: function () { return show(true); }
   });
+  HC.schedule('fng', function () { return built ? show(false) : Promise.resolve(); }, 600000, { views: ['fng'] });
   var rz;
   function relayout() { clearTimeout(rz); rz = setTimeout(function () { if (built && data && HC.currentView() === 'fng') render(); }, 150); }
   window.addEventListener('resize', relayout);

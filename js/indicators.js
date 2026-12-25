@@ -83,5 +83,67 @@
     return dd;
   }
 
-  return { sma: sma, ema: ema, bollinger: bollinger, rsi: rsi, macd: macd, maxDrawdown: maxDrawdown };
+  // RSI con las medias de subidas/bajadas por índice (para recalcular solo la última vela)
+  function rsiState(v, n) {
+    var out = nulls(v.length), G = nulls(v.length), L = nulls(v.length);
+    if (v.length <= n) return { out: out, g: G, l: L };
+    var g = 0, l = 0;
+    for (var i = 1; i <= n; i++) { var d = v[i] - v[i - 1]; if (d > 0) g += d; else l -= d; }
+    g /= n; l /= n;
+    G[n] = g; L[n] = l; out[n] = rsiVal(g, l);
+    for (var j = n + 1; j < v.length; j++) {
+      var dd = v[j] - v[j - 1];
+      g = (g * (n - 1) + (dd > 0 ? dd : 0)) / n;
+      l = (l * (n - 1) + (dd < 0 ? -dd : 0)) / n;
+      G[j] = g; L[j] = l; out[j] = rsiVal(g, l);
+    }
+    return { out: out, g: G, l: L };
+  }
+  function rsiVal(g, l) { return l === 0 ? (g === 0 ? 50 : 100) : 100 - 100 / (1 + g / l); }
+
+  // Juego completo del gráfico: SMA 50/200, EMA 21, Bollinger (20, 2), RSI 14 y MACD (12, 26, 9), con el estado
+  // intermedio (_e12, _e26, _rg, _rl) que necesita suiteLast
+  function suite(c) {
+    var bb = bollinger(c, 20, 2), r = rsiState(c, 14);
+    var ef = ema(c, 12), es = ema(c, 26), line = nulls(c.length);
+    for (var i = 0; i < c.length; i++) if (ef[i] != null && es[i] != null) line[i] = ef[i] - es[i];
+    var sig = ema(line, 9), hist = nulls(c.length);
+    for (var j = 0; j < c.length; j++) if (line[j] != null && sig[j] != null) hist[j] = line[j] - sig[j];
+    return { sma50: sma(c, 50), sma200: sma(c, 200), ema21: ema(c, 21), bbUp: bb.up, bbMid: bb.mid, bbLo: bb.lo,
+      rsi: r.out, macd: line, signal: sig, hist: hist, _e12: ef, _e26: es, _rg: r.g, _rl: r.l };
+  }
+  // En vivo: solo cambia el cierre de la ÚLTIMA vela (mismo número de velas). Recalcula ese índice con el estado del
+  // anterior (O(periodo), no O(velas)); si falta estado (calentamiento), cálculo completo.
+  function suiteLast(s, c) {
+    var i = c.length - 1;
+    if (i < 1 || !s || !s.sma50 || s.sma50.length !== c.length) return suite(c);
+    function full() { var f = suite(c); Object.keys(f).forEach(function (k) { s[k] = f[k]; }); return s; }
+    function smaAt(n) { if (i < n - 1) return null; var t = 0; for (var k = i - n + 1; k <= i; k++) t += c[k]; return t / n; }
+    function step(prev, x, n) { var a = 2 / (n + 1); return x * a + prev * (1 - a); }
+    var need = [s.ema21, s._e12, s._e26, s._rg, s._rl, s.signal];
+    for (var q = 0; q < need.length; q++) if (need[q][i] != null && need[q][i - 1] == null) return full();
+    s.sma50[i] = smaAt(50); s.sma200[i] = smaAt(200);
+    if (s.ema21[i - 1] != null) s.ema21[i] = step(s.ema21[i - 1], c[i], 21);
+    var m = smaAt(20);
+    if (m != null) {
+      var ss = 0;
+      for (var k = i - 19; k <= i; k++) ss += (c[k] - m) * (c[k] - m);
+      var sd = Math.sqrt(ss / 20);
+      s.bbMid[i] = m; s.bbUp[i] = m + 2 * sd; s.bbLo[i] = m - 2 * sd;
+    }
+    if (s._rg[i - 1] != null) {
+      var d = c[i] - c[i - 1];
+      var g = (s._rg[i - 1] * 13 + (d > 0 ? d : 0)) / 14, l = (s._rl[i - 1] * 13 + (d < 0 ? -d : 0)) / 14;
+      s._rg[i] = g; s._rl[i] = l; s.rsi[i] = rsiVal(g, l);
+    }
+    if (s._e12[i - 1] != null) s._e12[i] = step(s._e12[i - 1], c[i], 12);
+    if (s._e26[i - 1] != null) s._e26[i] = step(s._e26[i - 1], c[i], 26);
+    if (s._e12[i] != null && s._e26[i] != null) {
+      s.macd[i] = s._e12[i] - s._e26[i];
+      if (s.signal[i - 1] != null) { s.signal[i] = step(s.signal[i - 1], s.macd[i], 9); s.hist[i] = s.macd[i] - s.signal[i]; }
+    }
+    return s;
+  }
+
+  return { sma: sma, ema: ema, bollinger: bollinger, rsi: rsi, macd: macd, maxDrawdown: maxDrawdown, suite: suite, suiteLast: suiteLast };
 });

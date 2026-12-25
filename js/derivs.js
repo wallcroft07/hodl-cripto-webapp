@@ -1,7 +1,7 @@
 /* Derivados: tabla de los perpetuos USDT de las monedas principales (funding, interés abierto y su variación
  * en 24 h, ratio largos/cortos de cuentas), ordenable, y gráficos de 30 días de cada moneda.
- * Peticiones por moneda en lotes pequeños (5 a la vez), con cache de 3–5 min; si la fuente principal no
- * responde (bloqueo regional), una alternativa con los mismos datos. */
+ * Datos de js/data.js (peticiones por moneda en lotes de 5, con fuente alternativa si la principal no responde);
+ * con la vista abierta se refrescan cada minuto y la próxima financiación lleva cuenta atrás. */
 (function () {
   'use strict';
   var HC = window.HC;
@@ -20,7 +20,7 @@
       'drv.dTitle': '{s} · Derivados', 'drv.res': 'Resolución de OI y L/S', 'drv.last': 'Último funding', 'drv.avg30': 'Funding 30 d (anual.)',
       'drv.chartNote': '30 días. Funding: cada cobro (positivo: los largos pagan a los cortos). OI en USD. L/S: 1 = tantas cuentas en largo como en corto.',
       'drv.dErr': 'No se pudieron cargar los gráficos de {s}.', 'drv.noSeries': 'Sin datos: {s}.', 'drv.candles': 'Gráfico de velas de {s}',
-      'drv.legend': 'Valores en el punto elegido'
+      'drv.legend': 'Valores en el punto elegido', 'drv.next': 'Próximo cobro (BTC)'
     },
     en: {
       'drv.title': 'Derivatives', 'drv.desc': 'Funding, open interest and longs/shorts of the majors',
@@ -33,123 +33,13 @@
       'drv.dTitle': '{s} · Derivatives', 'drv.res': 'OI and L/S resolution', 'drv.last': 'Last funding', 'drv.avg30': 'Funding 30d (ann.)',
       'drv.chartNote': '30 days. Funding: each payment (positive: longs pay shorts). OI in USD. L/S: 1 = as many long accounts as short.',
       'drv.dErr': 'Could not load {s} charts.', 'drv.noSeries': 'No data: {s}.', 'drv.candles': '{s} candlestick chart',
-      'drv.legend': 'Values at the selected point'
+      'drv.legend': 'Values at the selected point', 'drv.next': 'Next payment (BTC)'
     }
   });
 
-  var COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'DOGE', 'ADA', 'TRX', 'LINK', 'AVAX', 'SUI', 'LTC', 'DOT', 'BCH', 'HYPE'];
+  var COINS = window.HCData.DRV_COINS, annualOf = window.HCData.annualOf;
   var SYM_RE = /^[A-Z0-9]{1,15}$/;
-  var A = 'https://fapi.binance.com', B = 'https://api.bybit.com';
-  var DAY = 86400000;
-  // La fuente principal falló en esta sesión (p. ej. 451 regional): ir directo a la alternativa
-  var aDown = false;
-
-  function nul() { return null; }
-  // fn sobre cada elemento, como mucho n a la vez; resultados en orden y null en los que fallan
-  function pool(items, n, fn) {
-    var out = new Array(items.length), i = 0;
-    function worker() {
-      if (i >= items.length) return Promise.resolve();
-      var k = i++;
-      return Promise.resolve().then(function () { return fn(items[k]); })
-        .then(function (v) { out[k] = v; }, function () { out[k] = null; }).then(worker);
-    }
-    var ws = [];
-    for (var w = 0; w < Math.min(n, items.length); w++) ws.push(worker());
-    return Promise.all(ws).then(function () { return out; });
-  }
-  function bGet(path) {
-    return HC.fetchJson(B + path, 10000).then(function (j) {
-      if (!j || j.retCode !== 0 || !j.result) throw new Error('respuesta no válida');
-      return j.result;
-    });
-  }
-  // Principal con respaldo; un fallo de la principal la salta durante el resto de la sesión
-  function withFallback(primary, alt) {
-    if (aDown) return alt();
-    return primary().catch(function (e) {
-      // 400 = símbolo inexistente en la principal: la alternativa puede tenerlo, pero no marca caída
-      if (!e || e.status !== 400) aDown = true;
-      return alt();
-    });
-  }
-  function annualOf(rate, hours) { return ok(rate) && hours > 0 ? rate * (24 / hours) * 365 * 100 : null; }
-  function row(sym, rate, hours, oi, oiCh, ls, longPct) {
-    return { sym: sym, rate: ok(rate) ? rate : null, hours: hours, annual: annualOf(rate, hours), oi: ok(oi) && oi > 0 ? oi : null,
-      oiCh: ok(oiCh) ? oiCh : null, ls: ok(ls) && ls > 0 ? ls : null, longPct: ok(longPct) ? longPct : null };
-  }
-  function hasData(r) { return r && (r.rate != null || r.oi != null || r.ls != null); }
-
-  // ---------- tabla ----------
-  // Intervalos de cobro distintos de 8 h (pocas monedas): una vez al día, reducido a las de la tabla
-  function intervals() {
-    return HC.cached('drv:iv', DAY, function () {
-      return HC.fetchJson(A + '/fapi/v1/fundingInfo', 12000).then(function (rows) {
-        var m = {};
-        (Array.isArray(rows) ? rows : []).forEach(function (r) {
-          var s = String(r.symbol || '');
-          if (/USDT$/.test(s) && COINS.indexOf(s.slice(0, -4)) >= 0 && +r.fundingIntervalHours > 0) m[s] = +r.fundingIntervalHours;
-        });
-        return m;
-      });
-    }, false).then(function (r) { return r.v || {}; }, function () { return {}; });
-  }
-  function tableA() {
-    return Promise.all([HC.fetchJson(A + '/fapi/v1/premiumIndex', 12000), intervals()]).then(function (res) {
-      var by = {};
-      (Array.isArray(res[0]) ? res[0] : []).forEach(function (p) { by[p.symbol] = p; });
-      if (!by.BTCUSDT) throw new Error('vacío');
-      var iv = res[1];
-      return pool(COINS, 5, function (s) {
-        var sym = s + 'USDT', p = by[sym];
-        if (!p) return null;
-        return Promise.all([
-          HC.fetchJson(A + '/futures/data/openInterestHist?symbol=' + sym + '&period=1h&limit=25', 10000).catch(nul),
-          HC.fetchJson(A + '/futures/data/globalLongShortAccountRatio?symbol=' + sym + '&period=1h&limit=1', 10000).catch(nul)
-        ]).then(function (x) {
-          var oi = Array.isArray(x[0]) ? x[0] : [];
-          var ls = Array.isArray(x[1]) && x[1].length ? x[1][x[1].length - 1] : null;
-          var now = oi.length ? +oi[oi.length - 1].sumOpenInterestValue : null;
-          var old = oi.length > 1 ? +oi[0].sumOpenInterestValue : null;
-          return row(s, +p.lastFundingRate, iv[sym] || 8, now, old > 0 && ok(now) ? (now / old - 1) * 100 : null,
-            ls ? +ls.longShortRatio : null, ls ? +ls.longAccount * 100 : null);
-        });
-      });
-    }).then(function (rows) { return { src: 'a', rows: rows.filter(hasData) }; });
-  }
-  function tableB() {
-    return pool(COINS, 5, function (s) {
-      var q = 'category=linear&symbol=' + s + 'USDT';
-      return Promise.all([
-        bGet('/v5/market/tickers?' + q),
-        bGet('/v5/market/open-interest?' + q + '&intervalTime=1h&limit=25').catch(nul),
-        bGet('/v5/market/account-ratio?' + q + '&period=1h&limit=1').catch(nul)
-      ]).then(function (x) {
-        var tk = x[0].list && x[0].list[0];
-        if (!tk) return null;
-        var hist = x[1] && Array.isArray(x[1].list) ? x[1].list : []; // de más reciente a más antiguo
-        var old = hist.length > 1 ? +hist[hist.length - 1].openInterest : null;
-        var mark = +tk.markPrice, prev = +tk.prevPrice24h;
-        // Variación del OI en USD: contratos × precio ahora frente a hace 24 h
-        var ch = old > 0 && prev > 0 && mark > 0 ? ((+tk.openInterest * mark) / (old * prev) - 1) * 100 : null;
-        var ar = x[2] && Array.isArray(x[2].list) ? x[2].list[0] : null;
-        var buy = ar ? +ar.buyRatio : null, sell = ar ? +ar.sellRatio : null;
-        return row(s, +tk.fundingRate, +tk.fundingIntervalHour || 8, +tk.openInterestValue, ch,
-          buy > 0 && sell > 0 ? buy / sell : null, ok(buy) ? buy * 100 : null);
-      });
-    }).then(function (rows) {
-      rows = rows.filter(hasData);
-      if (!rows.length) throw new Error('vacío');
-      return { src: 'b', rows: rows };
-    });
-  }
-  function loadTableData(force) {
-    return HC.cached('drv:tbl', 180000, function () {
-      return withFallback(function () {
-        return tableA().then(function (r) { if (!r.rows.length) throw new Error('vacío'); return r; });
-      }, tableB);
-    }, force);
-  }
+  function loadTableData(force) { return HC.data.get('drvTable', null, { force: force }); }
 
   var SORT_KEY = 'hc-drv-sort';
   var COLS = [
@@ -217,13 +107,14 @@
     renderHead();
     if (!table) { HC.$('drv-rows').innerHTML = ''; HC.$('drv-sum').innerHTML = ''; return; }
     var rows = sortRows(table.v.rows);
-    HC.$('drv-rows').innerHTML = rows.map(function (r) {
+    var body = HC.$('drv-rows');
+    HC.keepFocus(HC.$('drv-table'), function () { body.innerHTML = rows.map(function (r) {
       return '<tr data-sym="' + esc(r.sym) + '"><th scope="row"><button type="button" class="drv-coin" aria-label="' + esc(t('drv.open', { s: r.sym })) + '">' +
         esc(r.sym) + '</button></th>' + fundCell(r.rate, r.annual) +
         '<td class="num">' + HC.fmtUsdShort(r.oi, 2) + '</td>' +
         '<td class="num ' + HC.cls(r.oiCh) + '">' + HC.fmtPct(r.oiCh, 1, true) + '</td>' +
         '<td class="num">' + HC.fmtNum(r.ls, 2) + (r.longPct != null ? '<small>' + HC.fmtPct(r.longPct, 0) + ' ' + esc(t('drv.long')) + '</small>' : '') + '</td></tr>';
-    }).join('');
+    }).join(''); });
     // Resumen: OI total, funding medio ponderado por OI, cuántas con funding positivo
     var tot = 0, wsum = 0, wn = 0, pos = 0, nf = 0;
     table.v.rows.forEach(function (r) {
@@ -232,10 +123,12 @@
       if (r.rate != null) { nf++; if (r.rate > 0) pos++; }
     });
     var w = wn ? wsum / wn : null;
+    var btc = table.v.rows.filter(function (r) { return r.sym === 'BTC'; })[0];
     HC.$('drv-sum').innerHTML =
       '<dt>' + esc(t('drv.totOi')) + '</dt><dd>' + HC.fmtUsdShort(tot || null, 2) + '</dd>' +
       '<dt>' + esc(t('drv.wFunding')) + '</dt><dd class="' + HC.cls(w) + '">' + HC.fmtPct(w, 1, true) + '</dd>' +
-      '<dt>' + esc(t('drv.posFunding')) + '</dt><dd>' + pos + ' / ' + nf + '</dd>';
+      '<dt>' + esc(t('drv.posFunding')) + '</dt><dd>' + pos + ' / ' + nf + '</dd>' +
+      (btc && btc.next ? '<dt>' + esc(t('drv.next')) + '</dt><dd>' + esc(HC.fmtDateTime(new Date(btc.next))) + '<small>' + HC.cdHtml(btc.next) + '</small></dd>' : '');
     var notes = [];
     var have = {};
     table.v.rows.forEach(function (r) { have[r.sym] = 1; });
@@ -252,6 +145,7 @@
     return loadTableData(force).then(function (r) {
       if (my !== tReq) return;
       table = r;
+      HC.stamp('derivs', r.t);
       renderTable();
     }, function () {
       if (my !== tReq) return;
@@ -260,74 +154,14 @@
   }
 
   // ---------- detalle de una moneda: funding, OI y L/S de 30 días ----------
-  var RES = { '1d': { a: '1d', b: '1d', bk: 'D', n: 30 }, '4h': { a: '4h', b: '4h', bk: '240', n: 180 } };
+  var RES = window.HCData.DRV_RES;
   var dSym = 'BTC', dRes = '1d', dReq = 0, dBuilt = false;
-  var dChart = null, sF = null, sO = null, sL = null, lsLine = null, dData = null;
+  var dChart = null, sF = null, sO = null, sL = null, lsLine = null, dData = null, dShown = '';
   try { var savedRes = localStorage.getItem('hc-drv-res'); if (RES[savedRes]) dRes = savedRes; } catch (e) { /* ignorar */ }
 
-  function fundingSeries(sym) {
-    return HC.cached('drv:f:' + sym, 300000, function () {
-      var since = Date.now() - 30 * DAY;
-      return withFallback(function () {
-        return HC.fetchJson(A + '/fapi/v1/fundingRate?symbol=' + sym + 'USDT&startTime=' + since + '&limit=1000', 10000).then(function (rows) {
-          if (!Array.isArray(rows) || !rows.length) throw new Error('vacío');
-          return rows.map(function (r) { return [Math.floor(+r.fundingTime / 1000), +r.fundingRate]; });
-        });
-      }, function () {
-        return bGet('/v5/market/funding/history?category=linear&symbol=' + sym + 'USDT&limit=200').then(function (res) {
-          var l = (res.list || []).filter(function (r) { return +r.fundingRateTimestamp >= since; })
-            .map(function (r) { return [Math.floor(+r.fundingRateTimestamp / 1000), +r.fundingRate]; }).reverse();
-          if (!l.length) throw new Error('vacío');
-          return l;
-        });
-      });
-    }, false);
-  }
-  function oiSeries(sym, res) {
-    var p = RES[res];
-    return HC.cached('drv:oi:' + sym + ':' + res, 300000, function () {
-      return withFallback(function () {
-        return HC.fetchJson(A + '/futures/data/openInterestHist?symbol=' + sym + 'USDT&period=' + p.a + '&limit=' + p.n, 10000).then(function (rows) {
-          if (!Array.isArray(rows) || !rows.length) throw new Error('vacío');
-          return rows.map(function (r) { return [Math.floor(+r.timestamp / 1000), +r.sumOpenInterestValue]; });
-        });
-      }, function () {
-        // OI en contratos × precio de apertura de la vela del mismo instante
-        var q = 'category=linear&symbol=' + sym + 'USDT';
-        return Promise.all([
-          bGet('/v5/market/open-interest?' + q + '&intervalTime=' + p.b + '&limit=' + p.n),
-          bGet('/v5/market/kline?' + q + '&interval=' + p.bk + '&limit=' + p.n)
-        ]).then(function (x) {
-          var px = {};
-          (x[1].list || []).forEach(function (k) { px[k[0]] = +k[1]; });
-          var l = (x[0].list || []).map(function (r) { var c = px[r.timestamp]; return c > 0 ? [Math.floor(+r.timestamp / 1000), +r.openInterest * c] : null; })
-            .filter(Boolean).reverse();
-          if (!l.length) throw new Error('vacío');
-          return l;
-        });
-      });
-    }, false);
-  }
-  function lsSeries(sym, res) {
-    var p = RES[res];
-    return HC.cached('drv:ls:' + sym + ':' + res, 300000, function () {
-      return withFallback(function () {
-        return HC.fetchJson(A + '/futures/data/globalLongShortAccountRatio?symbol=' + sym + 'USDT&period=' + p.a + '&limit=' + p.n, 10000).then(function (rows) {
-          if (!Array.isArray(rows) || !rows.length) throw new Error('vacío');
-          return rows.map(function (r) { return [Math.floor(+r.timestamp / 1000), +r.longShortRatio, +r.longAccount * 100]; });
-        });
-      }, function () {
-        return bGet('/v5/market/account-ratio?category=linear&symbol=' + sym + 'USDT&period=' + p.b + '&limit=' + p.n).then(function (res2) {
-          var l = (res2.list || []).map(function (r) {
-            var b = +r.buyRatio, s = +r.sellRatio;
-            return b > 0 && s > 0 ? [Math.floor(+r.timestamp / 1000), b / s, b * 100] : null;
-          }).filter(Boolean).reverse();
-          if (!l.length) throw new Error('vacío');
-          return l;
-        });
-      });
-    }, false);
-  }
+  function fundingSeries(sym, force) { return HC.data.get('drvFunding', { sym: sym }, { force: force }); }
+  function oiSeries(sym, res, force) { return HC.data.get('drvOi', { sym: sym, res: res }, { force: force }); }
+  function lsSeries(sym, res, force) { return HC.data.get('drvLs', { sym: sym, res: res }, { force: force }); }
 
   function buildDetail() {
     if (dBuilt) return;
@@ -444,7 +278,8 @@
       return '<div class="chip"><small>' + esc(c[0]) + '</small><span class="' + c[2] + '">' + c[1] + '</span></div>';
     }).join('');
   }
-  function loadDetail(force) {
+  // silent: refresco automático (misma moneda y resolución: sin «Cargando…» ni mover el zoom)
+  function loadDetail(force, silent) {
     buildDetail();
     var st = HC.$('drv-dstatus');
     HC.$('deriv-title').textContent = t('drv.dTitle', { s: dSym });
@@ -452,19 +287,20 @@
     HC.$('drv-candles').hidden = !!HC.NO_CHART[dSym];
     if (!ensureDChart()) { HC.showStatus(st, t('drv.dErr', { s: dSym }), function () { loadDetail(true); }); return Promise.resolve(); }
     styleD();
-    var my = ++dReq, sym = dSym, res = dRes;
-    if (force) ['drv:f:' + sym, 'drv:oi:' + sym + ':' + res, 'drv:ls:' + sym + ':' + res].forEach(function (k) {
-      try { localStorage.removeItem('hc:' + k); } catch (e) { /* ignorar */ }
-    });
-    st.textContent = t('loading');
+    var my = ++dReq, sym = dSym, res = dRes, key = sym + ':' + res, keep = silent && dShown === key;
+    if (!keep) st.textContent = t('loading');
     function settle(p) { return p.then(function (r) { return r; }, function () { return null; }); }
-    return Promise.all([settle(fundingSeries(sym)), settle(oiSeries(sym, res)), settle(lsSeries(sym, res))]).then(function (x) {
+    return Promise.all([settle(fundingSeries(sym, force)), settle(oiSeries(sym, res, force)), settle(lsSeries(sym, res, force))]).then(function (x) {
       if (my !== dReq) return;
+      if (keep && !x[0] && !x[1] && !x[2]) return; // fallo de un refresco: se queda lo que se ve
       dData = { f: x[0] ? x[0].v : null, o: x[1] ? x[1].v : null, l: x[2] ? x[2].v : null };
       sF.setData(dData.f ? fData(dData.f) : []);
       sO.setData(dData.o ? dData.o.map(function (p) { return { time: p[0] + HC.TZ_SHIFT, value: p[1] }; }) : []);
       sL.setData(dData.l ? dData.l.map(function (p) { return { time: p[0] + HC.TZ_SHIFT, value: p[1] }; }) : []);
-      dChart.timeScale().fitContent();
+      if (!keep) dChart.timeScale().fitContent();
+      dShown = key;
+      var okT = x.filter(Boolean).map(function (r) { return r.t; });
+      if (okT.length) HC.stamp('deriv', Math.min.apply(null, okT));
       renderChips();
       renderDLegend(null);
       if (!dData.f && !dData.o && !dData.l) { HC.showStatus(st, t('drv.dErr', { s: sym }), function () { loadDetail(true); }); return; }
@@ -492,6 +328,8 @@
     onShow: function () { loadTable(false); },
     refresh: function () { return loadTable(true); }
   });
+  HC.schedule('derivs', function () { return built ? loadTable(false) : Promise.resolve(); }, 60000, { views: ['derivs'] });
+  HC.schedule('deriv', function () { return dBuilt ? loadDetail(false, true) : Promise.resolve(); }, 60000, { views: ['deriv'] });
   HC.registerView('deriv', {
     home: 'summary',
     route: function (o) { openDeriv(o && o.sym && SYM_RE.test(o.sym) ? o.sym : 'BTC', !!(o && o.push)); },

@@ -1,4 +1,5 @@
-/* Ficha de moneda: una llamada de detalle por moneda, solo al abrirla (cache 5 min). */
+/* Ficha de moneda: una llamada de detalle por moneda al abrirla y cada minuto mientras está abierta; el precio y la
+ * variación de 24 h, en tiempo real (js/live.js). */
 (function () {
   'use strict';
   var HC = window.HC;
@@ -30,16 +31,8 @@
     }
   });
 
-  var URL_RE = /^https?:\/\/[^\s"'<>\\]+$/i;
-  var X_RE = /^[A-Za-z0-9_]{1,15}$/;
-  // Fuera: índices, carteras de fondos y listas de plataformas (no describen la moneda)
-  var NOISE_CAT_RE = /\bindex\b|portfolio|holdings|\bfund\b|binance|coinbase|okx|bybit|kraken|gate\.?io|kucoin|bitget|upbit|robinhood|launchpool|launchpad|hodler|airdrop|coingecko|alameda|ftx|yzi labs|world liberty/i;
-  var CAT_MAX = 6;
-
   var state = { id: null, sym: null, req: 0, focus: false };
 
-  function num(x) { var n = typeof x === 'number' ? x : x == null ? NaN : +x; return isFinite(n) ? n : null; }
-  function usd(o) { return o && typeof o === 'object' ? num(o.usd) : null; }
   function fmtDate(iso) {
     var d = iso ? new Date(iso) : null;
     if (!d || isNaN(d.getTime())) return NA;
@@ -57,34 +50,6 @@
     return (n >= 1e6 ? HC.compactAbs(n, 2) : HC.nf(0, n >= 100 ? 0 : 2).format(n)) + ' ' + esc(sym);
   }
 
-  function reduce(d) {
-    var m = d && d.market_data;
-    if (!m) throw new Error('vacío');
-    var links = d.links || {};
-    var web = (Array.isArray(links.homepage) ? links.homepage : []).filter(function (u) { return typeof u === 'string' && URL_RE.test(u); })[0] || null;
-    var explorer = (Array.isArray(links.blockchain_site) ? links.blockchain_site : []).filter(function (u) { return typeof u === 'string' && URL_RE.test(u); })[0] || null;
-    var x = typeof links.twitter_screen_name === 'string' && X_RE.test(links.twitter_screen_name) ? links.twitter_screen_name : null;
-    var cats = (Array.isArray(d.categories) ? d.categories : []).filter(function (c) { return typeof c === 'string' && c.trim() && !NOISE_CAT_RE.test(c); })
-      .map(function (c) { return c.trim().slice(0, 40); });
-    cats = cats.filter(function (c, i) { return cats.indexOf(c) === i; }).slice(0, CAT_MAX);
-    var img = d.image && typeof d.image.small === 'string' && /^https:\/\//.test(d.image.small) ? d.image.small : '';
-    var spark = m.sparkline_7d && Array.isArray(m.sparkline_7d.price) ? m.sparkline_7d.price.filter(ok) : [];
-    return {
-      id: String(d.id || ''), sym: String(d.symbol || '').toUpperCase(), name: String(d.name || ''), img: img,
-      rank: num(d.market_cap_rank != null ? d.market_cap_rank : m.market_cap_rank),
-      price: usd(m.current_price),
-      ch1h: usd(m.price_change_percentage_1h_in_currency), ch24: usd(m.price_change_percentage_24h_in_currency),
-      ch7: usd(m.price_change_percentage_7d_in_currency), ch30: usd(m.price_change_percentage_30d_in_currency),
-      ch1y: usd(m.price_change_percentage_1y_in_currency),
-      ath: usd(m.ath), athPct: usd(m.ath_change_percentage), athDate: m.ath_date && m.ath_date.usd || null,
-      atl: usd(m.atl), atlPct: usd(m.atl_change_percentage), atlDate: m.atl_date && m.atl_date.usd || null,
-      cap: usd(m.market_cap), fdv: usd(m.fully_diluted_valuation), vol: usd(m.total_volume),
-      hi24: usd(m.high_24h), lo24: usd(m.low_24h),
-      circ: num(m.circulating_supply), total: num(m.total_supply), max: num(m.max_supply), maxInf: m.max_supply_infinite === true,
-      cats: cats, web: web, explorer: explorer, x: x, spark: HC.downsample(spark, 84)
-    };
-  }
-
   // Símbolo → id: primero la lista de mercados ya cargada; si no está, una búsqueda (cache 1 día)
   function resolveId(sym) {
     var mk = HC.markets();
@@ -92,22 +57,9 @@
       var hit = mk.v.coins.filter(function (c) { return c.sym === sym; })[0];
       if (hit) return Promise.resolve(hit.id);
     }
-    return HC.cached('sym2id:' + sym, 86400000, function () {
-      return HC.fetchJson('https://api.coingecko.com/api/v3/search?query=' + encodeURIComponent(sym), 10000).then(function (j) {
-        var list = j && Array.isArray(j.coins) ? j.coins : [];
-        var exact = list.filter(function (c) { return c && String(c.symbol || '').toUpperCase() === sym; });
-        exact.sort(function (a, b) { return (a.market_cap_rank || 1e9) - (b.market_cap_rank || 1e9); });
-        if (!exact.length || typeof exact[0].id !== 'string') { var e = new Error('no existe'); e.notFound = true; throw e; }
-        return exact[0].id;
-      });
-    }).then(function (r) { return r.v; });
+    return HC.data.get('sym2id', { sym: sym }).then(function (r) { return r.v; });
   }
-  function loadDetail(id, force) {
-    return HC.cached('coin:' + id, 300000, function () {
-      return HC.fetchJson('https://api.coingecko.com/api/v3/coins/' + encodeURIComponent(id) +
-        '?localization=false&tickers=false&market_data=true&community_data=false&developer_data=false&sparkline=true', 12000).then(reduce);
-    }, force);
-  }
+  function loadDetail(id, force) { return HC.data.get('coin', { id: id }, { force: force }); }
 
   function chartSvg(pts, sym) {
     if (!pts || pts.length < 2) return '';
@@ -138,7 +90,7 @@
     var canChart = !HC.NO_CHART[c.sym];
     var h = '<div class="coin-head">' + img + '<div><h2 id="coin-title" tabindex="-1">' + esc(c.name || c.sym) + '</h2><div class="sub">' + esc(c.sym) +
       (ok(c.rank) ? ' · ' + esc(t('coin.rank', { n: c.rank })) : '') + '</div></div>' + HC.starBtn(c.sym) + '</div>';
-    h += '<div class="coin-price"><span class="big">' + HC.fmtUsdPrice(c.price) + '</span><span class="' + HC.cls(c.ch24) + '">' + HC.fmtPct(c.ch24, 2, true) + ' · 24h</span></div>';
+    h += '<div class="coin-price"><span class="big" id="coin-px">' + HC.fmtUsdPrice(c.price) + '</span><span id="coin-ch" class="' + HC.cls(c.ch24) + '">' + HC.fmtPct(c.ch24, 2, true) + ' · 24h</span></div>';
     h += '<div class="chips">' + chip('1h', c.ch1h) + chip('24h', c.ch24) + chip('7d', c.ch7) + chip(HC.LANG === 'en' ? '30d' : '30d', c.ch30) + chip(HC.LANG === 'en' ? '1y' : '1a', c.ch1y) + '</div>';
     h += '<div class="mini">' + (chartSvg(c.spark, c.sym) || '') +
       (canChart ? '<div class="mini-btns"><button type="button" class="btn" data-coin-chart="' + esc(c.sym) + '">' + esc(t('coin.viewChart')) + '</button>' +
@@ -174,7 +126,9 @@
         '<div class="links" style="margin-top:12px">' + (links.length ? links.join('') : '<span class="note">' + esc(t('coin.noLinks')) + '</span>') + '</div></article>';
     }
     h += '<div class="coin-cards">' + cards + '</div>';
-    body.innerHTML = h;
+    HC.keepFocus(body, function () { body.innerHTML = h; });
+    shown = c;
+    applyLive();
     if (state.focus) { state.focus = false; var ht = HC.$('coin-title'); if (ht) try { ht.focus({ preventScroll: true }); } catch (e) { /* ignorar */ } }
   }
 
@@ -188,9 +142,10 @@
       cap: mk.v.src === 'coingecko' ? c.cap : null, fdv: null, vol: null, spark: c.spark };
   }
 
-  function load(force) {
+  // silent: refresco automático (sin «Cargando…» y sin borrar la ficha si falla)
+  function load(force, silent) {
     var req = ++state.req, sym = state.sym, body = HC.$('coin-body');
-    if (!body.querySelector('.coin-head') || force !== true) body.innerHTML = '<div class="status">' + esc(t('coin.loading')) + '</div>';
+    if (!silent && (!body.querySelector('.coin-head') || force !== true)) body.innerHTML = '<div class="status">' + esc(t('coin.loading')) + '</div>';
     var idP = state.id ? Promise.resolve(state.id) : resolveId(sym);
     return idP.then(function (id) {
       state.id = id;
@@ -198,9 +153,11 @@
     }).then(function (r) {
       if (req !== state.req) return;
       var c = r.v;
+      HC.stamp('coin', r.t);
       render(c, r.stale ? esc(t('stale', { a: HC.fmtAge(Date.now() - r.t) })) : '');
     }).catch(function (e) {
       if (req !== state.req) return;
+      if (silent && body.querySelector('.coin-head')) return;
       var basic = fromMarkets(sym, state.id);
       if (basic) {
         render(basic, esc(t('coin.partial')) + ' <button type="button" class="btn" data-coin-retry>' + esc(t('retry')) + '</button>');
@@ -214,6 +171,26 @@
     });
   }
 
+  // Tiempo real: precio y 24 h de la ficha abierta (sin repintar el resto)
+  var shown = null;
+  function applyLive(dir) {
+    var q = shown && HC.quote(shown.sym);
+    if (!q || Date.now() - q.E > 120000) return;
+    var px = HC.$('coin-px'), ch = HC.$('coin-ch');
+    if (!px || !ch) return;
+    var c24 = HC.ok(q.o) && q.o > 0 ? (q.c / q.o - 1) * 100 : null;
+    px.textContent = HC.fmtUsdPrice(q.c);
+    if (c24 != null) { ch.textContent = HC.fmtPct(c24, 2, true) + ' · 24h'; ch.className = HC.cls(c24); }
+    if (dir && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      px.classList.remove('flash-up', 'flash-down'); void px.offsetWidth; px.classList.add(dir > 0 ? 'flash-up' : 'flash-down');
+    }
+    var bar = HC.$('coin-body').querySelector('.range-bar i');
+    if (bar && HC.ok(shown.lo24) && HC.ok(shown.hi24) && shown.hi24 > shown.lo24) {
+      bar.style.left = Math.max(0, Math.min(100, (q.c - shown.lo24) / (shown.hi24 - shown.lo24) * 100)).toFixed(1) + '%';
+    }
+  }
+  HC.onTicks(function (d) { if (shown && HC.currentView() === 'coin' && d[shown.sym] != null) applyLive(d[shown.sym]); });
+
   function openCoin(o) {
     var sym = String(o.sym || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
     if (!sym) return;
@@ -222,15 +199,20 @@
     var id = o.id && mk && mk.v.src === 'coingecko' ? String(o.id) : null;
     var same = state.sym === sym && HC.currentView() === 'coin';
     state.sym = sym; state.id = id;
+    if (!same) shown = null;
+    HC.setLiveSyms('coin', [sym]);
     if (o.push !== false) HC.showView('coin', { push: true }); else HC.showView('coin');
-    if (!same) { state.focus = true; load(false); }
+    if (!same) { state.focus = true; load(false); HC.touch('coin'); }
   }
 
   HC.registerView('coin', {
     route: function (o) { openCoin({ sym: o.sym || 'BTC', push: false }); },
+    onShow: function () { if (state.sym) HC.setLiveSyms('coin', [state.sym]); },
     refresh: function () { return state.sym ? load(true) : Promise.resolve(); }
   });
   HC.openCoin = openCoin;
+  // Cada minuto con la ficha abierta
+  HC.schedule('coin', function () { return state.sym ? load(false, true) : Promise.resolve(); }, 60000, { views: ['coin'] });
 
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-coin-chart]');

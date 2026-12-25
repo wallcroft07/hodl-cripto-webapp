@@ -135,13 +135,15 @@
   // ---------- cálculo y pintado ----------
   function compute(bars) {
     var c = bars.map(function (b) { return b.close; });
-    var bb = I.bollinger(c, 20, 2), m = I.macd(c, 12, 26, 9);
-    calc = {
-      time: bars.map(function (b) { return b.time; }),
-      sma50: I.sma(c, 50), sma200: I.sma(c, 200), ema21: I.ema(c, 21),
-      bbUp: bb.up, bbMid: bb.mid, bbLo: bb.lo, rsi: I.rsi(c, 14),
-      macd: m.macd, signal: m.signal, hist: m.hist
-    };
+    calc = I.suite(c);
+    calc.time = bars.map(function (b) { return b.time; });
+  }
+  // En vivo: si solo cambió la vela en curso, se recalcula ese índice (O(periodo)); vela nueva = cálculo completo
+  function computeLive(bars) {
+    var n = bars.length;
+    if (!calc || calc.time.length !== n || calc.time[n - 1] !== bars[n - 1].time) { compute(bars); return; }
+    var c = bars.map(function (b) { return b.close; });
+    I.suiteLast(calc, c);
   }
   function point(key, i) {
     var v = calc[key][i];
@@ -225,8 +227,9 @@
       legend(null);
     },
     onLive: function (bars) {
-      if (!bars.length || !on.length) return;
-      compute(bars);
+      if (!bars.length) return;
+      computeLive(bars);
+      if (!on.length) return;
       on.forEach(tail);
       legend(null);
     },

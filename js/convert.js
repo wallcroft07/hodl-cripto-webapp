@@ -1,4 +1,5 @@
-/* Conversor: cripto ↔ USD/EUR y cripto ↔ cripto con los precios de la lista de mercados (ya en cache). */
+/* Conversor: cripto ↔ USD/EUR y cripto ↔ cripto con los precios de la lista de mercados (ya en cache), puestos al día
+ * en tiempo real (js/live.js) mientras la vista está abierta. */
 (function () {
   'use strict';
   var HC = window.HC;
@@ -10,14 +11,14 @@
       'cv.amount': 'Cantidad', 'cv.from': 'De', 'cv.to': 'A', 'cv.swap': 'Invertir', 'cv.fiat': 'Dinero', 'cv.crypto': 'Cripto',
       'cv.usd': 'USD · dólar', 'cv.eur': 'EUR · euro', 'cv.bad': 'Escribe una cantidad válida (p. ej. 0,5 o 1.000).',
       'cv.wait': 'Cargando precios…', 'cv.noEur': 'Cambio del euro no disponible ahora mismo.', 'cv.noPrice': 'Sin precio para {s} ahora mismo.',
-      'cv.note': 'Cálculo con los precios de la lista (se actualizan cada 2 min). El euro, con el cambio oficial del día.',
+      'cv.note': 'Cálculo con los precios de la lista, actualizados en tiempo real. El euro, con el cambio oficial del día.',
       'cv.result': 'Resultado'
     },
     en: {
       'cv.amount': 'Amount', 'cv.from': 'From', 'cv.to': 'To', 'cv.swap': 'Swap', 'cv.fiat': 'Fiat', 'cv.crypto': 'Crypto',
       'cv.usd': 'USD · US dollar', 'cv.eur': 'EUR · euro', 'cv.bad': 'Enter a valid amount (e.g. 0.5 or 1,000).',
       'cv.wait': 'Loading prices…', 'cv.noEur': 'Euro rate unavailable right now.', 'cv.noPrice': 'No price for {s} right now.',
-      'cv.note': 'Uses the prices from the list (refreshed every 2 min). Euro at the official daily rate.',
+      'cv.note': 'Uses the prices from the list, updated in real time. Euro at the official daily rate.',
       'cv.result': 'Result'
     }
   });
@@ -78,19 +79,7 @@
   }
 
   function loadEur() {
-    return HC.cached('eurusd', 6 * 3600000, function () {
-      return HC.fetchJson('https://api.frankfurter.dev/v1/latest?base=USD&symbols=EUR', 8000).then(function (j) {
-        var r = j && j.rates && +j.rates.EUR;
-        if (!ok(r) || r <= 0) throw new Error('vacío');
-        return r;
-      }).catch(function () {
-        return HC.fetchJson('https://api.coingecko.com/api/v3/exchange_rates', 8000).then(function (j) {
-          var r = j && j.rates, e = r && r.eur && +r.eur.value, u = r && r.usd && +r.usd.value;
-          if (!ok(e) || !ok(u) || u <= 0) throw new Error('vacío');
-          return e / u;
-        });
-      });
-    }).then(function (r) { eurPerUsd = r.v; }, function () { eurPerUsd = null; }).finally(function () { eurTried = true; compute(); });
+    return HC.data.get('eurusd').then(function (r) { eurPerUsd = r.v; }, function () { eurPerUsd = null; }).finally(function () { eurTried = true; compute(); });
   }
 
   function options(sel) {
@@ -106,9 +95,14 @@
     if (sel !== 'USD' && sel !== 'EUR' && !seen[sel]) html += '<option value="' + esc(sel) + '">' + esc(sel) + '</option>';
     return html;
   }
+  var selSig = '';
   function fillSelects() {
     var f = HC.$('cv-from'), to = HC.$('cv-to');
     if (!f) return;
+    // Solo si cambia la lista (un refresco no cierra un desplegable abierto)
+    var sig = coins().map(function (c) { return c.sym; }).join(',') + '|' + pair.from + '|' + pair.to;
+    if (sig === selSig) return;
+    selSig = sig;
     f.innerHTML = options(pair.from); f.value = pair.from;
     to.innerHTML = options(pair.to); to.value = pair.to;
   }
@@ -128,19 +122,23 @@
     fillSelects();
     HC.$('cv-form').addEventListener('submit', function (e) { e.preventDefault(); HC.$('cv-amt').blur(); });
     HC.$('cv-amt').addEventListener('input', compute);
-    HC.$('cv-from').addEventListener('change', function (e) { pair.from = e.target.value; savePair(); compute(); });
-    HC.$('cv-to').addEventListener('change', function (e) { pair.to = e.target.value; savePair(); compute(); });
+    HC.$('cv-from').addEventListener('change', function (e) { pair.from = e.target.value; savePair(); liveSyms(); compute(); });
+    HC.$('cv-to').addEventListener('change', function (e) { pair.to = e.target.value; savePair(); liveSyms(); compute(); });
     HC.$('cv-swap').addEventListener('click', function () {
       var a = pair.from; pair.from = pair.to; pair.to = a;
       HC.$('cv-from').value = pair.from; HC.$('cv-to').value = pair.to;
       savePair(); HC.haptic('light'); compute();
     });
   }
+  function liveSyms() { HC.setLiveSyms('convert', [pair.from, pair.to]); }
   function savePair() { try { localStorage.setItem(PAIR_KEY, JSON.stringify(pair)); } catch (e) { /* ignorar */ } }
 
-  function compute() {
+  // fromLive: recálculo por un precio en vivo (no se anuncia al lector de pantalla; solo lo que pide el usuario)
+  function compute(fromLive) {
     if (!built) return;
     var out = HC.$('cv-out'), rate = HC.$('cv-rate'), err = HC.$('cv-err'), inp = HC.$('cv-amt');
+    var region = out.parentNode;
+    region.setAttribute('aria-live', fromLive === true ? 'off' : 'polite');
     var amt = parseAmount(inp.value, HC.LANG);
     err.textContent = ''; inp.removeAttribute('aria-invalid');
     if (amt !== null && !ok(amt)) { inp.setAttribute('aria-invalid', 'true'); err.textContent = t('cv.bad'); out.textContent = ''; rate.textContent = ''; return; }
@@ -165,10 +163,14 @@
     tab: 'more',
     onShow: function () {
       build();
+      liveSyms();
       if (!eurTried && !ok(eurPerUsd)) loadEur();
       compute();
     },
     refresh: function () { eurTried = false; return loadEur(); }
   });
-  HC.onMarkets(function () { if (built) { fillSelects(); compute(); } });
+  HC.onMarkets(function () { if (built) { fillSelects(); compute(true); } });
+  HC.onTicks(function (d) {
+    if (built && HC.currentView() === 'convert' && (d[pair.from] != null || d[pair.to] != null)) compute(true);
+  });
 })();

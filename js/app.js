@@ -36,7 +36,10 @@
       fundingHot: 'caliente', fundingNeutral: 'normal', fundingCold: 'negativo',
       'fng.Extreme Fear': 'Miedo extremo', 'fng.Fear': 'Miedo', 'fng.Neutral': 'Neutral',
       'fng.Greed': 'Codicia', 'fng.Extreme Greed': 'Codicia extrema',
-      open: 'A', high: 'Máx', low: 'Mín', close: 'C', vol: 'Vol', openChart: 'Abrir gráfico de {s}'
+      open: 'A', high: 'Máx', low: 'Mín', close: 'C', vol: 'Vol', openChart: 'Abrir gráfico de {s}',
+      'upd.live': 'En vivo', 'upd.ago': 'Actualizado hace {a}', 'upd.now': 'Actualizado ahora',
+      'cd.in': 'en {d}', 'cd.now': 'ahora', 'cd.d': '{n} d', 'cd.h': '{n} h', 'cd.m': '{n} min', 'cd.s': '{n} s',
+      'age.s': '{n} s', 'age.m': '{n} min', 'age.h': '{n} h'
     },
     en: {
       skip: 'Skip to content', subtitle: 'Market dashboard', refresh: 'Refresh',
@@ -69,7 +72,10 @@
       fundingHot: 'hot', fundingNeutral: 'normal', fundingCold: 'negative',
       'fng.Extreme Fear': 'Extreme fear', 'fng.Fear': 'Fear', 'fng.Neutral': 'Neutral',
       'fng.Greed': 'Greed', 'fng.Extreme Greed': 'Extreme greed',
-      open: 'O', high: 'H', low: 'L', close: 'C', vol: 'Vol', openChart: 'Open {s} chart'
+      open: 'O', high: 'H', low: 'L', close: 'C', vol: 'Vol', openChart: 'Open {s} chart',
+      'upd.live': 'Live', 'upd.ago': 'Updated {a} ago', 'upd.now': 'Updated just now',
+      'cd.in': 'in {d}', 'cd.now': 'now', 'cd.d': '{n}d', 'cd.h': '{n}h', 'cd.m': '{n}m', 'cd.s': '{n}s',
+      'age.s': '{n}s', 'age.m': '{n} min', 'age.h': '{n}h'
     }
   };
 
@@ -161,6 +167,24 @@
     var h = Math.round(m / 60);
     return h + ' h';
   }
+  // Cuenta atrás «2 d 3 h 04 min 05 s» (siempre con segundos: se actualiza cada segundo)
+  function fmtCountdown(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+    var p2 = function (n) { return n < 10 ? '0' + n : String(n); }, parts = [];
+    if (d) parts.push(t('cd.d', { n: d }));
+    if (d || h) parts.push(t('cd.h', { n: d ? p2(h) : h }));
+    parts.push(t('cd.m', { n: d || h ? p2(m) : m }));
+    parts.push(t('cd.s', { n: p2(sec) }));
+    return parts.join(' ');
+  }
+  function cdHtml(ms) { return ok(ms) && ms > 0 ? '<span class="cdt" data-cdt="' + Math.round(ms) + '">' + esc(cdText(ms)) + '</span>' : ''; }
+  function cdText(at) { var left = at - Date.now(); return left > 0 ? t('cd.in', { d: fmtCountdown(left) }) : t('cd.now'); }
+  function fmtAgeShort(ms) {
+    var s = Math.max(0, Math.round(ms / 1000));
+    if (s < 60) return t('age.s', { n: s });
+    if (s < 3600) return t('age.m', { n: Math.floor(s / 60) });
+    return t('age.h', { n: Math.floor(s / 3600) });
+  }
   function fmtClock(d) {
     return new Intl.DateTimeFormat(LANG === 'en' ? 'en-GB' : 'es-ES', { hour: '2-digit', minute: '2-digit' }).format(d);
   }
@@ -204,69 +228,20 @@
   }
   var themeListeners = [];
 
-  // ---------- red y cache ----------
-  function fetchJson(url, timeoutMs) {
-    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, timeoutMs || 10000);
-    return fetch(url, { signal: ctl ? ctl.signal : undefined, headers: { Accept: 'application/json' } })
-      .then(function (r) {
-        if (!r.ok) { var e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
-        return r.json();
-      })
-      .finally(function () { clearTimeout(timer); });
+  // ---------- red y cache: capa de datos (js/data.js) ----------
+  // API_BASE de js/config.js o, solo fuera de Telegram y para pruebas, ?api=https://…
+  function pickApiBase() {
+    var cfg = (window.HC_CONFIG && window.HC_CONFIG.API_BASE) || '';
+    var q = !inTg ? params.get('api') : null;
+    return window.HCData.validApiBase(q || cfg);
   }
-  function firstOk(urls, timeoutMs) {
-    var i = 0, lastErr;
-    function next() {
-      if (i >= urls.length) return Promise.reject(lastErr || new Error('sin fuentes'));
-      var u = urls[i++];
-      return fetchJson(u, timeoutMs).catch(function (e) {
-        // Un 400 es "este símbolo no existe": otra réplica dirá lo mismo
-        if (e.status === 400) throw e;
-        lastErr = e; return next();
-      });
-    }
-    return next();
-  }
+  var safeStorage = (function () { try { var k = 'hc:probe'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return localStorage; } catch (e) { return null; } })();
+  var DATA = window.HCData.create({ storage: safeStorage, apiBase: pickApiBase() });
+  var fetchJson = DATA.fetchJson, firstOk = DATA.firstOk, cached = DATA.cached;
 
-  var mem = {};
-  var inflight = {};
-  function store(key, v) {
-    var rec = { t: Date.now(), v: v };
-    mem[key] = rec;
-    try { localStorage.setItem('hc:' + key, JSON.stringify(rec)); } catch (e) { /* cuota o modo privado */ }
-    return rec;
-  }
-  function stored(key) {
-    if (mem[key]) return mem[key];
-    try {
-      var raw = localStorage.getItem('hc:' + key);
-      if (raw) { var rec = JSON.parse(raw); if (rec && rec.t) { mem[key] = rec; return rec; } }
-    } catch (e) { /* ignorar */ }
-    return null;
-  }
-  // Devuelve { v, t, stale }. Cache fresca → sin red; si la red falla y hay copia vieja, la usa marcada.
-  function cached(key, ttlMs, fetcher, force) {
-    var rec = stored(key);
-    if (!force && rec && Date.now() - rec.t < ttlMs) return Promise.resolve({ v: rec.v, t: rec.t, stale: false });
-    if (inflight[key]) return inflight[key];
-    var p = fetcher().then(function (v) {
-      var r = store(key, v); return { v: r.v, t: r.t, stale: false };
-    }, function (e) {
-      if (rec) return { v: rec.v, t: rec.t, stale: true, err: e };
-      throw e;
-    }).finally(function () { delete inflight[key]; });
-    inflight[key] = p;
-    return p;
-  }
 
-  var BINANCE_SPOT = ['https://api.binance.com', 'https://data-api.binance.vision', 'https://api.binance.us'];
-
-  // ---------- mercados (precios + mapa de calor + sparklines: UNA llamada a CoinGecko) ----------
-  var FALLBACK_SYMS = ['BTC', 'ETH', 'XRP', 'BNB', 'SOL', 'DOGE', 'TRX', 'ADA', 'LINK', 'AVAX', 'XLM', 'SUI', 'BCH',
-    'HBAR', 'LTC', 'TON', 'DOT', 'UNI', 'PEPE', 'AAVE', 'NEAR', 'APT', 'ICP', 'ETC', 'TAO', 'ONDO', 'POL', 'ARB',
-    'FIL', 'ATOM', 'RENDER', 'OP', 'INJ', 'SHIB', 'WLD', 'SEI', 'ALGO', 'VET', 'FET', 'TIA', 'STX', 'IMX', 'GRT',
-    'JUP', 'ENA', 'BONK', 'LDO', 'CRV', 'SAND', 'TRUMP'];
+  // ---------- mercados (precios + mapa de calor + sparklines: UNA llamada) ----------
+  var FALLBACK_SYMS = window.HCData.FALLBACK_SYMS;
   // Monedas sin par USDT útil en Binance (estables, envueltas, staking)
   var NO_CHART = { USDT: 1, USDC: 1, DAI: 1, USDE: 1, FDUSD: 1, USDS: 1, TUSD: 1, PYUSD: 1, USD1: 1, BUIDL: 1, USDTB: 1,
     STETH: 1, WSTETH: 1, WBTC: 1, WETH: 1, WEETH: 1, WBETH: 1, CBBTC: 1, RSETH: 1, METH: 1, LBTC: 1, SUSDE: 1, BSC_USD: 1,
@@ -278,55 +253,10 @@
     if (/^(USD|EUR)/.test(c.sym) || /USD$/.test(c.sym) || STABLES[c.sym]) return true;
     return ok(c.price) && Math.abs(c.price - 1) < 0.02 && ok(c.ch7) && Math.abs(c.ch7) < 0.6 && ok(c.ch24) && Math.abs(c.ch24) < 0.4;
   }
-  function downsample(arr, n) {
-    if (!Array.isArray(arr) || arr.length <= n) return arr || [];
-    var out = [], step = (arr.length - 1) / (n - 1);
-    for (var i = 0; i < n; i++) out.push(arr[Math.round(i * step)]);
-    return out;
-  }
-  function loadCoinGecko() {
-    var url = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1' +
-      '&sparkline=true&price_change_percentage=24h%2C7d';
-    return fetchJson(url, 12000).then(function (rows) {
-      if (!Array.isArray(rows) || !rows.length) throw new Error('vacío');
-      return {
-        src: 'coingecko',
-        coins: rows.map(function (c) {
-          return {
-            id: c.id, sym: String(c.symbol || '').toUpperCase(), name: c.name || '', img: c.image || '',
-            price: c.current_price, cap: c.market_cap, vol: c.total_volume, rank: c.market_cap_rank,
-            ch24: c.price_change_percentage_24h_in_currency != null ? c.price_change_percentage_24h_in_currency : c.price_change_percentage_24h,
-            ch7: c.price_change_percentage_7d_in_currency,
-            spark: downsample(c.sparkline_in_7d && c.sparkline_in_7d.price, 42)
-          };
-        })
-      };
-    });
-  }
-  function loadBinanceFallback() {
-    // Solo los símbolos de la lista (~14 KB en vez de ~1 MB). binance.us no tiene todos y con uno
-    // inexistente responde 400 a toda la lista: allí va el ticker completo, que es pequeño.
-    var syms = encodeURIComponent(JSON.stringify(FALLBACK_SYMS.map(function (s) { return s + 'USDT'; })));
-    var urls = BINANCE_SPOT.map(function (h) {
-      return h + '/api/v3/ticker/24hr?type=MINI' + (/binance\.us$/.test(h) ? '' : '&symbols=' + syms);
-    });
-    return firstOk(urls, 15000).then(function (rows) {
-      var by = {};
-      rows.forEach(function (r) { if (/USDT$/.test(r.symbol)) by[r.symbol.slice(0, -4)] = r; });
-      var coins = [];
-      FALLBACK_SYMS.forEach(function (s) {
-        var r = by[s]; if (!r) return;
-        var last = +r.lastPrice, open = +r.openPrice;
-        coins.push({ id: s.toLowerCase(), sym: s, name: s, img: '', price: last, cap: +r.quoteVolume, rank: coins.length + 1,
-          ch24: open > 0 ? (last / open - 1) * 100 : null, ch7: null, spark: [] });
-      });
-      if (!coins.length) throw new Error('vacío');
-      return { src: 'binance', coins: coins };
-    });
-  }
+  var downsample = window.HCData.downsample;
   function loadMarkets(force) {
-    return cached('markets', 120000, function () { return loadCoinGecko(); }, force).catch(function () {
-      return cached('markets-bn', 60000, loadBinanceFallback, force);
+    return DATA.get('markets', null, { force: force }).catch(function () {
+      return DATA.get('marketsAlt', null, { force: force });
     });
   }
 
@@ -428,7 +358,9 @@
     } else {
       coins = favCoins.concat(all.filter(function (c) { return !isFav(c.sym); }).slice(0, 20));
     }
-    list.innerHTML = coins.map(coinRow).join('');
+    keepFocus(list, function () { list.innerHTML = coins.map(coinRow).join(''); });
+    priceSyms = coins.map(function (c) { return c.sym; }).filter(function (x) { return !NO_CHART[x]; });
+    syncLive();
     var st = $('prices-status');
     if (!coins.length && priceFilter === 'fav' && !q) st.textContent = t('favEmpty');
     else if (!coins.length) st.textContent = t('noResults', { q: q });
@@ -446,7 +378,9 @@
     if (!lastMarkets) $('price-list').innerHTML = skeleton(10);
     return loadMarkets(force).then(function (r) {
       lastMarkets = r;
+      overlayQuotes(r);
       $('updated').textContent = t('updated', { t: fmtClock(new Date(r.t)) });
+      ['prices', 'heatmap', 'convert'].forEach(function (v) { stamp(v, r.t); });
       renderPrices();
       fillSymbolSelect();
       renderHeatmap();
@@ -461,11 +395,136 @@
     });
   }
 
+  // ---------- tiempo real: precios (js/live.js) ----------
+  // Último ticker por símbolo. Se aplica sobre la lista de mercados (precio y 24 h; el 7 d se escala con el precio)
+  // y se repinta solo lo que cambió, en bloque, como mucho ~3 veces por segundo.
+  var quotes = {}, dirty = {}, flushT = null, lastFlush = 0, priceSyms = [], heatSyms = [];
+  var liveSeen = {}; // vista → última vez que recibió un dato en vivo
+  var tickListeners = [];
+  var reduceMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function baseOf(c) { if (c._p0 == null) { c._p0 = c.price; c._ch7 = c.ch7; } }
+  function applyQuote(c, q) {
+    baseOf(c);
+    c.price = q.c;
+    if (ok(q.o) && q.o > 0) c.ch24 = (q.c / q.o - 1) * 100;
+    if (ok(c._ch7) && ok(c._p0) && c._p0 > 0) c.ch7 = ((1 + c._ch7 / 100) * (q.c / c._p0) - 1) * 100;
+  }
+  function overlayQuotes(r) {
+    r.v.coins.forEach(function (c) { var q = quotes[c.sym]; baseOf(c); if (q && q.E > r.t) applyQuote(c, q); });
+  }
+  function coinsOf(sym) { return lastMarkets ? lastMarkets.v.coins.filter(function (c) { return c.sym === sym; }) : []; }
+  function onLiveEvent(ev) {
+    if (ev.type !== 'ticker') return;
+    var prev = quotes[ev.sym];
+    quotes[ev.sym] = ev;
+    coinsOf(ev.sym).forEach(function (c) { applyQuote(c, ev); });
+    dirty[ev.sym] = prev && prev.c !== ev.c ? (ev.c > prev.c ? 1 : -1) : (dirty[ev.sym] || 0);
+    var now = Date.now();
+    ['prices', 'heatmap', 'coin', 'convert'].forEach(function (v) { liveSeen[v] = now; });
+    if (!flushT) flushT = setTimeout(function () { requestAnimationFrame(flush); }, Math.max(0, 330 - (now - lastFlush)));
+  }
+  function flash(el, dir) {
+    if (!dir || (reduceMotion && reduceMotion.matches)) return;
+    el.classList.remove('flash-up', 'flash-down');
+    void el.offsetWidth; // reinicia la animación sin temporizadores
+    el.classList.add(dir > 0 ? 'flash-up' : 'flash-down');
+  }
+  function flush() {
+    flushT = null;
+    lastFlush = Date.now();
+    var d = dirty; dirty = {};
+    var syms = Object.keys(d);
+    if (!syms.length) return;
+    if (currentView === 'prices') {
+      syms.forEach(function (sym) {
+        var q = quotes[sym], c = coinsOf(sym)[0];
+        document.querySelectorAll('#price-list button.row[data-sym="' + sym + '"]').forEach(function (row) {
+          var n = row.querySelectorAll('.num');
+          if (n.length < 3) return;
+          var price = c ? c.price : q.c, ch = c ? c.ch24 : (ok(q.o) && q.o > 0 ? (q.c / q.o - 1) * 100 : null);
+          n[0].textContent = fmtUsdPrice(price); flash(n[0], d[sym]);
+          n[1].textContent = fmtPct(ch, 2, true); n[1].className = 'num ' + cls(ch);
+          if (c) { n[2].textContent = fmtPct(c.ch7, 2, true); n[2].className = 'num c7d ' + cls(c.ch7); }
+        });
+      });
+    } else if (currentView === 'heatmap') {
+      var key = hmPeriod === '7d' ? 'ch7' : 'ch24', capPct = hmPeriod === '7d' ? 20 : 8;
+      syms.forEach(function (sym) {
+        var c = coinsOf(sym)[0], el = c && document.querySelector('#heatmap .tile[data-sym="' + sym + '"]');
+        if (!el) return;
+        var pct = c[key];
+        el.style.background = tileColor(pct, capPct);
+        var sp = el.querySelector('span');
+        if (sp) sp.textContent = fmtPct(pct, 1, true);
+        el.setAttribute('aria-label', c.sym + ' ' + fmtPct(pct, 2, true));
+        el.title = c.name + ' · ' + fmtPct(pct, 2, true);
+      });
+    }
+    tickListeners.forEach(function (fn) { try { fn(d, quotes); } catch (e) { /* ignorar */ } });
+  }
+  // Streams que necesita cada vista; el socket se abre solo con algo que mirar y la app en primer plano
+  var liveExtra = {}; // vista → símbolos (ficha, conversor: los pone su módulo)
+  function syncLive() {
+    if (!HC.live) return;
+    var L = HC.live, ts = function (list) { return list.map(L.tickerStream); };
+    L.want('prices', currentView === 'prices' ? ts(priceSyms) : []);
+    L.want('heatmap', currentView === 'heatmap' ? ts(heatSyms) : []);
+    Object.keys(liveExtra).forEach(function (v) { L.want(v, currentView === v ? ts(liveExtra[v]) : []); });
+    L.want('chart', currentView === 'chart' && lastBars.length ? [L.klineStream(chartSym, chartTf)] : []);
+  }
+  function setLiveSyms(view, syms) {
+    liveExtra[view] = (syms || []).filter(function (x) { return x && !NO_CHART[x] && x !== 'USD' && x !== 'EUR'; });
+    syncLive();
+  }
+
+  // ---------- «Actualizado hace N s» / «En vivo» en la cabecera de cada vista ----------
+  var stamps = {};
+  function stamp(view, at) { if (ok(at)) stamps[view] = Math.max(stamps[view] || 0, at); }
+  var LIVE_VIEWS = { prices: 1, heatmap: 1, coin: 1, convert: 1, chart: 1 };
+  function renderStamp() {
+    var el = $('upd-' + currentView);
+    if (!el) return;
+    var now = Date.now(), seen = liveSeen[currentView] || 0;
+    var live = LIVE_VIEWS[currentView] && HC.live && HC.live.state() === 'live' && now - seen < 8000;
+    var last = Math.max(stamps[currentView] || 0, LIVE_VIEWS[currentView] ? seen : 0);
+    var txt, cl = 'upd';
+    if (live) { txt = t('upd.live'); cl += ' is-live'; }
+    else if (!last) txt = '';
+    else txt = now - last < 5000 ? t('upd.now') : t('upd.ago', { a: fmtAgeShort(now - last) });
+    if (el.textContent !== txt) el.textContent = txt;
+    if (el.className !== cl) el.className = cl;
+  }
+  // Cuentas atrás [data-cdt] de la vista visible
+  function renderCountdowns() {
+    var v = $('view-' + currentView);
+    if (!v) return;
+    v.querySelectorAll('[data-cdt]').forEach(function (el) {
+      var txt = cdText(+el.dataset.cdt);
+      if (el.textContent !== txt) el.textContent = txt;
+    });
+  }
+
+  // Repintar un bloque sin perder el foco del teclado (refrescos automáticos)
+  function focusKey(el) {
+    if (!el || el === document.body) return null;
+    if (el.id) return '#' + el.id;
+    for (var i = 0; i < el.attributes.length; i++) {
+      var a = el.attributes[i];
+      if (/^data-/.test(a.name) && a.name !== 'data-cdt') return el.tagName.toLowerCase() + '[' + a.name + '="' + a.value.replace(/["\\]/g, '') + '"]';
+    }
+    return null;
+  }
+  function keepFocus(root, fn) {
+    var a = document.activeElement, key = root && a && root.contains(a) ? focusKey(a) : null;
+    fn();
+    if (key) { var n = root.querySelector(key); if (n && n.focus) { try { n.focus({ preventScroll: true }); } catch (e) { /* ignorar */ } } }
+  }
+
   // ---------- vista: gráfico (lightweight-charts) ----------
   var chart = null, candleSeries = null, volSeries = null;
   var chartSym = (params.get('sym') || 'BTC').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'BTC';
   var chartTf = '4h';
-  var chartReq = 0, liveTimer = null, lastBars = [], loadedLimit = 0;
+  var chartReq = 0, lastBars = [], loadedLimit = 0, lastBarAt = 0;
   // Indicadores (js/chartind.js): { warmup(), onData(bars), onLive(bars), onCross(param), onStyle() }
   var chartPlug = null;
   function plug(fn, arg) { if (chartPlug && chartPlug[fn]) { try { return chartPlug[fn](arg); } catch (e) { /* un indicador no tumba el gráfico */ } } }
@@ -544,34 +603,16 @@
       return { time: Math.floor(k[0] / 1000) + TZ_SHIFT, open: +k[1], high: +k[2], low: +k[3], close: +k[4], qv: +k[7] };
     });
   }
-  function klineUrls(limit) {
-    return BINANCE_SPOT.map(function (h) {
-      return h + '/api/v3/klines?symbol=' + encodeURIComponent(chartSym + 'USDT') + '&interval=' + chartTf + '&limit=' + limit;
-    });
-  }
   function fetchKlines(limit) { return klines(chartSym, chartTf, limit); }
-  // Fuera de api.binance.com, el 400 de un par inexistente llega sin cabecera CORS: el navegador lo da como
-  // error de red sin status. Si ese host contesta a /ping, el fallo era el par: se trata como 400.
+  // Velas de contado (capa de datos; un par inexistente llega como error 400)
   function klines(sym, tf, limit) {
-    var hosts = BINANCE_SPOT.slice(), i = 0, lastErr;
-    function next() {
-      if (i >= hosts.length) return Promise.reject(lastErr || new Error('sin fuentes'));
-      var h = hosts[i++];
-      var url = h + '/api/v3/klines?symbol=' + encodeURIComponent(sym + 'USDT') + '&interval=' + tf + '&limit=' + limit;
-      return fetchJson(url, 12000).catch(function (e) {
-        if (e.status === 400) throw e;
-        if (e.status) { lastErr = e; return next(); }
-        return fetchJson(h + '/api/v3/ping', 5000).then(function () {
-          var bad = new Error('par inexistente'); bad.status = 400; throw bad;
-        }, function () { lastErr = e; return next(); });
-      });
-    }
-    return next();
+    return DATA.get('klines', { sym: sym, tf: tf, limit: limit }, { force: true }).then(function (r) { return r.v; });
   }
   function loadChart() {
     var st = $('chart-status');
     if (!ensureChart()) { showStatus(st, t('errChart'), loadChart); return; }
     var req = ++chartReq;
+    pendingBars = {};
     st.textContent = t('loading');
     // Velas extra de calentamiento para que las medias largas salgan completas en la ventana visible
     var limit = Math.min(1000, 500 + (plug('warmup') || 0));
@@ -586,7 +627,9 @@
       chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, lastBars.length - 120), to: lastBars.length + 3 });
       st.textContent = '';
       renderLegend(null);
-      startLive();
+      lastBarAt = Date.now();
+      stamp('chart', lastBarAt);
+      syncLive();
     }).catch(function (e) {
       if (req !== chartReq) return;
       lastBars = []; loadedLimit = 0;
@@ -596,24 +639,49 @@
       showStatus(st, e && e.status === 400 ? t('noPair', { s: chartSym }) : t('errChart'), e && e.status === 400 ? null : loadChart);
     });
   }
-  function startLive() {
-    if (liveTimer) clearInterval(liveTimer);
-    liveTimer = setInterval(function () {
-      if (document.hidden || currentView !== 'chart' || !lastBars.length) return;
-      var req = chartReq;
-      firstOk(klineUrls(2), 8000).then(function (rows) {
-        if (req !== chartReq || !Array.isArray(rows)) return;
-        parseKlines(rows).forEach(function (b) {
-          var last = lastBars[lastBars.length - 1];
-          if (b.time < last.time) return;
-          if (b.time === last.time) lastBars[lastBars.length - 1] = b; else lastBars.push(b);
-          candleSeries.update({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
-          volSeries.update(volData([b])[0]);
-        });
-        plug('onLive', lastBars);
-        renderLegend(null);
-      }).catch(function () { /* el siguiente tick reintenta */ });
-    }, 15000);
+  // ---------- vela en curso en vivo (stream de velas del símbolo y temporalidad abiertos) ----------
+  var TF_MS = { '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000, '1w': 604800000 };
+  var pendingBars = {}, barT = null, lastBarPaint = 0;
+  function barOf(k) { return { time: Math.floor(k.t / 1000) + TZ_SHIFT, open: k.o, high: k.h, low: k.l, close: k.c, qv: k.q }; }
+  function onChartEvent(ev) {
+    if (ev.type !== 'kline' || ev.sym !== chartSym || ev.tf !== chartTf || !lastBars.length) return;
+    pendingBars[ev.k.t] = barOf(ev.k);
+    liveSeen.chart = lastBarAt = Date.now();
+    // Como mucho 4 repintados por segundo
+    if (!barT) barT = setTimeout(function () { requestAnimationFrame(applyBars); }, Math.max(0, 250 - (Date.now() - lastBarPaint)));
+  }
+  function applyBars(list) {
+    barT = null;
+    lastBarPaint = Date.now();
+    var bars = list || Object.keys(pendingBars).map(function (k) { return pendingBars[k]; });
+    if (!list) pendingBars = {};
+    if (!bars.length || !lastBars.length) return;
+    bars.sort(function (a, b) { return a.time - b.time; });
+    var appended = false;
+    bars.forEach(function (b) {
+      var last = lastBars[lastBars.length - 1];
+      if (b.time < last.time) return;
+      if (b.time === last.time) lastBars[lastBars.length - 1] = b; else { lastBars.push(b); appended = true; }
+      candleSeries.update({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close });
+      volSeries.update(volData([b])[0]);
+    });
+    plug('onLive', lastBars);
+    renderLegend(null);
+    if (appended && lastBars.length > 1500) lastBars.splice(0, lastBars.length - 1500);
+  }
+  // Al volver tras un rato (app en segundo plano, otra vista): recuperar las velas que faltan
+  function catchUpChart() {
+    if (!lastBars.length || currentView !== 'chart') return;
+    var gap = Date.now() - lastBarAt, tf = TF_MS[chartTf] || 3600000;
+    if (gap < Math.min(tf, 60000)) return;
+    var req = chartReq, n = Math.min(1000, Math.ceil(gap / tf) + 2);
+    if (n > 900) { loadChart(); return; }
+    fetchKlines(n).then(function (rows) {
+      if (req !== chartReq || !Array.isArray(rows)) return;
+      lastBarAt = Date.now();
+      stamp('chart', lastBarAt);
+      applyBars(parseKlines(rows));
+    }).catch(function () { /* el tiempo real seguirá */ });
   }
   function openChart(sym, push) {
     chartSym = sym;
@@ -680,6 +748,8 @@
     var W = box.clientWidth, H = box.clientHeight;
     if (!W || !H) return;
     var coins = lastMarkets.v.coins.filter(function (c) { return ok(c.cap) && c.cap > 0 && !isStable(c); }).slice(0, 50);
+    heatSyms = coins.map(function (c) { return c.sym; }).filter(function (x) { return !NO_CHART[x]; });
+    syncLive();
     // Respaldo de Binance: sin 7d (todo saldría gris) y tamaño por volumen, no capitalización
     var fb = lastMarkets.v.src === 'binance';
     var b7 = document.querySelector('#hm-period [data-p="7d"]');
@@ -716,25 +786,31 @@
     return VIEWS[view] ? '<button type="button" class="btn btn-2 card-link" data-go="' + view + '">' + esc(t(key)) + ' <span aria-hidden="true">›</span></button>' : '';
   }
   function cardError(id, retry) { showStatus(document.querySelector('#' + id + ' .card-body'), t('errCard'), retry); }
-  function cardLoading(id) { document.querySelector('#' + id + ' .card-body').innerHTML = '<div class="status">' + esc(t('loading')) + '</div>'; }
+  // «Cargando…» solo la primera vez (los refrescos automáticos no vacían la tarjeta)
+  function cardLoading(id) {
+    var b = document.querySelector('#' + id + ' .card-body');
+    if (!b.innerHTML || b.querySelector('.err')) b.innerHTML = '<div class="status">' + esc(t('loading')) + '</div>';
+  }
+  // Un fallo en un refresco automático no borra lo que ya se ve
+  function cardFail(id, retry) {
+    var b = document.querySelector('#' + id + ' .card-body');
+    if (!b.querySelector('.big')) cardError(id, retry);
+  }
+  function setCard(id, html) { var b = document.querySelector('#' + id + ' .card-body'); keepFocus(b, function () { b.innerHTML = html; }); }
 
   function loadFng(force) {
     cardLoading('card-fng');
-    cached('fng', 600000, function () {
-      return fetchJson('https://api.alternative.me/fng/?limit=8', 10000).then(function (j) {
-        if (!j || !Array.isArray(j.data) || !j.data.length) throw new Error('vacío');
-        return j.data.map(function (d) { return { v: +d.value, c: d.value_classification, ts: +d.timestamp }; });
-      });
-    }, force).then(function (r) {
+    return DATA.get('fng', null, { force: force }).then(function (r) {
+      stamp('summary', r.t);
       var d = r.v, now = d[0];
       var label = function (x) { return x ? esc(t('fng.' + x.c)) : NA; };
-      document.querySelector('#card-fng .card-body').innerHTML =
+      setCard('card-fng',
         '<div class="big">' + fmtNum(now.v, 0) + ' <span style="font-size:18px">' + label(now) + '</span></div>' +
         '<div class="gauge" role="img" aria-label="' + esc(fmtNum(now.v, 0) + '/100') + '"><i style="left:' + Math.max(0, Math.min(100, now.v)) + '%"></i></div>' +
         '<dl class="kv"><dt>' + esc(t('yesterday')) + '</dt><dd>' + (d[1] ? fmtNum(d[1].v, 0) + ' · ' + label(d[1]) : NA) + '</dd>' +
         '<dt>' + esc(t('lastWeek')) + '</dt><dd>' + (d[7] ? fmtNum(d[7].v, 0) + ' · ' + label(d[7]) : NA) + '</dd></dl>' +
-        cardLink('fng', 'fngHistory');
-    }, function () { cardError('card-fng', function () { loadFng(true); }); });
+        cardLink('fng', 'fngHistory'));
+    }, function () { cardFail('card-fng', function () { loadFng(true); }); });
   }
   // Respaldo sin otra llamada: cap. total, volumen y dominancias con las 50 mayores ya cargadas (aproximado)
   function globalFromMarkets() {
@@ -753,8 +829,9 @@
     });
   }
   function renderGlobal(r) {
+    stamp('summary', r.t);
     var g = r.v, rest = ok(g.btc) && ok(g.eth) ? Math.max(0, 100 - g.btc - g.eth) : null;
-    document.querySelector('#card-global .card-body').innerHTML =
+    setCard('card-global',
       '<div class="big">' + (g.approx ? '≈ ' : '') + fmtUsdShort(g.cap, 2) + '</div>' +
       '<dl class="kv"><dt>' + esc(t('change24')) + '</dt><dd class="' + cls(g.ch) + '">' + fmtPct(g.ch, 2, true) + '</dd>' +
       '<dt>' + esc(t('vol24')) + '</dt><dd>' + fmtUsdShort(g.vol, 1) + '</dd>' +
@@ -764,65 +841,32 @@
       '<div class="legend"><span><i style="background:#f7931a"></i>BTC</span><span><i style="background:#627eea"></i>ETH</span>' +
       '<span><i style="background:var(--line)"></i>' + esc(t('others')) + ' ' + fmtPct(rest, 1) + '</span></div>' +
       (g.approx ? '<p class="note">' + esc(t('globalApprox')) + '</p>' : '') +
-      (r.stale ? '<p class="note">' + esc(t('stale', { a: fmtAge(Date.now() - r.t) })) + '</p>' : '');
+      (r.stale ? '<p class="note">' + esc(t('stale', { a: fmtAge(Date.now() - r.t) })) + '</p>' : ''));
   }
   function loadGlobal(force) {
     cardLoading('card-global');
-    cached('global', 120000, function () {
-      return fetchJson('https://api.coingecko.com/api/v3/global', 10000).then(function (j) {
-        var g = j && j.data;
-        if (!g || !g.total_market_cap) throw new Error('vacío');
-        return { cap: g.total_market_cap.usd, vol: g.total_volume.usd, ch: g.market_cap_change_percentage_24h_usd,
-          btc: g.market_cap_percentage.btc, eth: g.market_cap_percentage.eth };
-      });
-    }, force).catch(globalFromMarkets).then(renderGlobal, function () { cardError('card-global', function () { loadGlobal(true); }); });
+    return DATA.get('global', null, { force: force }).catch(globalFromMarkets).then(renderGlobal, function () { cardFail('card-global', function () { loadGlobal(true); }); });
   }
   function loadFunding(force) {
     cardLoading('card-funding');
-    cached('funding', 120000, function () {
-      function mean(rates) {
-        rates = rates.filter(ok);
-        return rates.length ? rates.reduce(function (a, b) { return a + b; }, 0) / rates.length : null;
-      }
-      // Binance futuros da 451 en EE. UU. y otras regiones: respaldo OKX (pública, con CORS, también cada 8 h)
-      return Promise.all([
-        fetchJson('https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT', 10000),
-        fetchJson('https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=21', 10000)
-      ]).then(function (res) {
-        var p = res[0], hist = res[1];
-        if (!p || !ok(+p.lastFundingRate)) throw new Error('vacío');
-        return { src: 'binance', last: +p.lastFundingRate, next: +p.nextFundingTime,
-          avg: mean((Array.isArray(hist) ? hist : []).map(function (h) { return +h.fundingRate; })) };
-      }).catch(function () {
-        var okx = 'https://www.okx.com/api/v5/public/';
-        return Promise.all([
-          fetchJson(okx + 'funding-rate?instId=BTC-USDT-SWAP', 10000),
-          fetchJson(okx + 'funding-rate-history?instId=BTC-USDT-SWAP&limit=21', 10000)
-        ]).then(function (res) {
-          var cur = res[0] && Array.isArray(res[0].data) ? res[0].data[0] : null;
-          var hist = res[1] && Array.isArray(res[1].data) ? res[1].data : [];
-          if (!cur || !ok(+cur.fundingRate)) throw new Error('vacío');
-          return { src: 'okx', last: +cur.fundingRate, next: +cur.fundingTime,
-            avg: mean(hist.map(function (h) { return +(h.realizedRate || h.fundingRate); })) };
-        });
-      });
-    }, force).then(function (r) {
+    return DATA.get('funding', null, { force: force }).then(function (r) {
+      stamp('summary', r.t);
       var f = r.v;
       var annual = ok(f.avg) ? f.avg * 3 * 365 * 100 : null;
       var mood = !ok(annual) ? '' : annual < 0 ? t('fundingCold') : annual > 20 ? t('fundingHot') : t('fundingNeutral');
-      document.querySelector('#card-funding .card-body').innerHTML =
+      setCard('card-funding',
         '<div class="big ' + cls(f.last * 100) + '">' + fmtPct(f.last * 100, 4, true) + '</div>' +
         '<dl class="kv"><dt>' + esc(t('lastRate')) + '</dt><dd>' + fmtPct(f.last * 100, 4, true) + '</dd>' +
         '<dt>' + esc(t('avg7d')) + '</dt><dd>' + fmtPct(ok(f.avg) ? f.avg * 100 : null, 4, true) + '</dd>' +
         '<dt>' + esc(t('annual')) + '</dt><dd class="' + cls(annual) + '">' + fmtPct(annual, 1, true) + (mood ? ' · ' + esc(mood) : '') + '</dd>' +
-        '<dt>' + esc(t('nextFunding')) + '</dt><dd>' + (ok(f.next) && f.next > 0 ? esc(fmtDateTime(new Date(f.next))) : NA) + '</dd></dl>' +
-        '<p class="note">' + esc(t(f.src === 'okx' ? 'fundingNoteOkx' : 'fundingNote')) + '</p>' +
+        '<dt>' + esc(t('nextFunding')) + '</dt><dd>' + (ok(f.next) && f.next > 0 ? esc(fmtDateTime(new Date(f.next))) + '<small>' + cdHtml(f.next) + '</small>' : NA) + '</dd></dl>' +
+        '<p class="note">' + esc(t(f.src === 'okx' || f.src === 'b' ? 'fundingNoteOkx' : 'fundingNote')) + '</p>' +
         (r.stale ? '<p class="note">' + esc(t('stale', { a: fmtAge(Date.now() - r.t) })) + '</p>' : '') +
-        cardLink('derivs', 'derivsLink');
-    }, function () { cardError('card-funding', function () { loadFunding(true); }); });
+        cardLink('derivs', 'derivsLink'));
+    }, function () { cardFail('card-funding', function () { loadFunding(true); }); });
   }
   var summaryLoaded = false;
-  function loadSummary(force) { summaryLoaded = true; loadFng(force); loadGlobal(force); loadFunding(force); }
+  function loadSummary(force) { summaryLoaded = true; return Promise.all([loadFng(force), loadGlobal(force), loadFunding(force)]); }
 
   // ---------- navegación ----------
   // Pestañas = vistas de primer nivel. Subvistas (ficha, conversor…) las registran los módulos con
@@ -834,6 +878,7 @@
   var ALIASES = { favs: ['prices'], favorites: ['prices'] };
   var currentView = 'prices';
   var chartLoaded = false;
+  var SCHED = window.HCSched.create({ currentView: function () { return currentView; } });
   var navStack = [];
   function registerView(name, def) { VIEWS[name] = def || {}; }
   function tabOf(name) {
@@ -866,9 +911,14 @@
     }
     haptic('select');
     if (name === 'chart' && !chartLoaded) { chartLoaded = true; loadChart(); }
+    else if (name === 'chart') catchUpChart();
     if (name === 'heatmap') renderHeatmap();
     if (name === 'summary' && !summaryLoaded) loadSummary(false);
     if (VIEWS[name] && VIEWS[name].onShow) VIEWS[name].onShow(opts);
+    syncLive();
+    renderStamp();
+    // Lo caducado de la vista que se abre se refresca ya
+    SCHED.poke();
     window.scrollTo(0, 0);
   }
   function goBack() {
@@ -957,15 +1007,15 @@
       var b = $('refresh'); b.classList.add('spin');
       var jobs = [refreshMarkets(true)];
       if (currentView === 'chart') loadChart();
-      if (summaryLoaded) loadSummary(true);
+      if (summaryLoaded) jobs.push(loadSummary(true));
       if (VIEWS[currentView] && VIEWS[currentView].refresh) jobs.push(VIEWS[currentView].refresh());
       Promise.all(jobs).finally(function () { setTimeout(function () { b.classList.remove('spin'); }, 300); });
     });
     var rz;
     window.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(renderHeatmap, 150); });
-    document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && lastMarkets && Date.now() - lastMarkets.t > 120000) refreshMarkets(false);
-    });
+    document.addEventListener('visibilitychange', updateActive);
+    window.addEventListener('pagehide', function () { setActive(false); });
+    window.addEventListener('pageshow', updateActive);
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && TABS.indexOf(currentView) < 0) goBack();
     });
@@ -974,6 +1024,9 @@
         tg.BackButton.onClick(goBack);
         tg.onEvent('themeChanged', applyTheme);
         tg.onEvent('viewportChanged', function () { clearTimeout(rz); rz = setTimeout(renderHeatmap, 150); });
+        // Bot API 8.0: la Mini App pasa a segundo plano (minimizada) o vuelve
+        tg.onEvent('deactivated', function () { tgActive = false; updateActive(); });
+        tg.onEvent('activated', function () { tgActive = true; updateActive(); });
       } catch (e) { /* cliente antiguo */ }
     }
   }
@@ -984,11 +1037,35 @@
     if (!NO_CHART[o.sym]) openChart(o.sym, true);
   }
 
+  // ---------- primer plano / segundo plano ----------
+  var tgActive = true, appActive = true;
+  function setActive(on) {
+    if (on === appActive) return;
+    appActive = on;
+    SCHED.setActive(on); // sin temporizadores en segundo plano; al volver, lo caducado se refresca ya
+    if (HC.live) HC.live.setActive(on);
+    if (on) { catchUpChart(); syncLive(); renderStamp(); }
+  }
+  function updateActive() { setActive(!document.hidden && tgActive); }
+
+  // Cabecera «Actualizado hace N s» en cada vista (tras el «Volver» de las subvistas)
+  function addStamps() {
+    document.querySelectorAll('main > .view').forEach(function (v) {
+      var name = v.id.replace(/^view-/, '');
+      if (name === 'more' || $('upd-' + name)) return;
+      var p = document.createElement('p');
+      p.className = 'upd'; p.id = 'upd-' + name;
+      var after = v.querySelector(':scope > .view-title') || v.querySelector(':scope > .back-link');
+      if (after) v.insertBefore(p, after.nextSibling); else v.insertBefore(p, v.firstChild);
+    });
+  }
+
   function init() {
     if (tg) { try { tg.ready(); tg.expand(); } catch (e) { /* fuera de Telegram */ } }
     if (inTg) document.documentElement.classList.add('in-tg');
     applyI18n();
     applyTheme();
+    addStamps();
     bind();
     fillSymbolSelect();
     renderPrices();
@@ -997,8 +1074,20 @@
     var sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
     if (!view && sp) { var m = /^([a-z]+)(?:[-_]([A-Za-z0-9]{1,15}))?$/.exec(String(sp)); if (m) { view = m[1]; sym = sym || m[2]; } }
     if (view) route(view, sym);
-    // Precios cada 2 min con la pestaña visible (la cache evita llamadas de más)
-    setInterval(function () { if (!document.hidden) refreshMarkets(false); }, 120000);
+    if (HC.live) {
+      HC.live.on(onLiveEvent);
+      HC.live.on(onChartEvent);
+      if (params.get('live') === 'poll') HC.live._forcePoll(); // prueba del respaldo REST
+    }
+    // Refrescos por dato (solo con su vista visible; la cache de cada dato evita llamadas de más)
+    SCHED.schedule('markets', function () { return refreshMarkets(false); }, 90000, { views: ['prices', 'heatmap', 'convert'] });
+    SCHED.schedule('summary-global', function () { return loadGlobal(false); }, 120000, { views: ['summary'] });
+    SCHED.schedule('summary-fng', function () { return loadFng(false); }, 600000, { views: ['summary'] });
+    SCHED.schedule('summary-funding', function () { return loadFunding(false); }, 60000, { views: ['summary'] });
+    // Cada segundo: cuentas atrás y cabecera de la vista visible
+    SCHED.every('ui', function () { renderCountdowns(); renderStamp(); });
+    updateActive();
+    syncLive();
   }
 
   // API para los módulos (js/coin.js, js/convert.js…), cargados con defer después de este fichero
@@ -1007,6 +1096,11 @@
     t: t, addStr: addStr, esc: esc, $: $, ok: ok, cls: cls, nf: nf, compactAbs: compactAbs,
     fmtNum: fmtNum, fmtPrice: fmtPrice, fmtUsdPrice: fmtUsdPrice, fmtPct: fmtPct, fmtUsdShort: fmtUsdShort, fmtAge: fmtAge,
     fetchJson: fetchJson, cached: cached, downsample: downsample, showStatus: showStatus, toast: toast, haptic: haptic,
+    data: DATA, schedule: function (k, fn, ms, o) { SCHED.schedule(k, fn, ms, o); }, unschedule: function (k) { SCHED.unschedule(k); },
+    every: function (k, fn, views) { SCHED.every(k, fn, views); }, touch: function (k) { SCHED.touch(k); }, sched: SCHED,
+    stamp: stamp, keepFocus: keepFocus, fmtCountdown: fmtCountdown, cdHtml: cdHtml, setLiveSyms: setLiveSyms,
+    onTicks: function (fn) { tickListeners.push(fn); }, quote: function (sym) { return quotes[sym] || null; },
+    liveNow: function (view) { return !!(HC.live && HC.live.state() === 'live' && Date.now() - (liveSeen[view] || 0) < 8000); },
     markets: function () { return lastMarkets; }, onMarkets: function (fn) { marketListeners.push(fn); },
     isFav: isFav, toggleFav: toggleFav, starBtn: starBtn, onFav: function (fn) { favListeners.push(fn); },
     registerView: registerView, showView: showView, goBack: goBack, currentView: function () { return currentView; },

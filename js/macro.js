@@ -70,7 +70,7 @@
     EVENTS.sort(function (a, b) { return a.at - b.at || ord[a.k] - ord[b.k]; });
   })();
 
-  var filt = FILTERS.slice(), showPast = false, built = false, timer = null;
+  var filt = FILTERS.slice(), showPast = false, built = false;
   try {
     var sf = JSON.parse(localStorage.getItem('hc-macf') || 'null');
     if (Array.isArray(sf)) filt = sf.filter(function (x) { return FILTERS.indexOf(x) >= 0; });
@@ -215,18 +215,18 @@
   }
   // Cuenta atrás: solo los textos, cada segundo con la vista (o Resumen) visible; cambio de día o de evento = repintar
   function tick() {
-    if (document.hidden) return;
     var v = HC.currentView(), now = new Date();
     if (v === 'macro' && built) {
       var list = filtered();
-      if (dayKey(now) !== lastDay || upcoming(list, now) !== lastNext) { render(); return; }
+      if (dayKey(now) !== lastDay || upcoming(list, now) !== lastNext) { HC.keepFocus(HC.$('macro-body'), render); return; }
       document.querySelectorAll('#view-macro [data-cd]').forEach(function (el) {
         var e = list[+el.dataset.cd];
         if (e) el.textContent = countdown(e, now);
       });
     } else if (v === 'summary') renderCard();
   }
-  function startTimer() { if (!timer) timer = setInterval(tick, 1000); }
+  // Planificador central (un solo temporizador, parado en segundo plano)
+  function startTimer() { HC.every('macro', tick, ['macro', 'summary']); }
 
   // ---------- tarjeta en Resumen ----------
   var cardNext = -2, cardDay = 0;

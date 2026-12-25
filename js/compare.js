@@ -1,5 +1,6 @@
 /* Comparador: 2–5 monedas en base 100 (7d con velas de 4 h; 30d, 90d y 1a con velas diarias).
- * Una petición de velas por moneda, solo al abrir o cambiar la selección (cache 5 min). */
+ * Una petición de velas por moneda al abrir o cambiar la selección (cache 5 min) y, con la vista abierta, cada minuto
+ * (sin mover el zoom). */
 (function () {
   'use strict';
   var HC = window.HC, I = window.HCInd;
@@ -160,17 +161,18 @@
   }
   function clearLines() { lines.forEach(function (s) { try { chart.removeSeries(s); } catch (e) { /* ignorar */ } }); lines = []; }
 
-  function fetchOne(sym, period) {
+  function fetchOne(sym, period, ttl) {
     var p = PERIODS[period];
-    return HC.cached('cmp:' + sym + ':' + period, 300000, function () {
+    return HC.cached('cmp:' + sym + ':' + period, ttl || 300000, function () {
       return HC.klines(sym, p.tf, p.n).then(function (rows) {
         if (!Array.isArray(rows) || rows.length < 2) throw new Error('vacío');
         return rows.map(function (k) { return [Math.floor(k[0] / 1000), +k[4]]; });
       });
-    }, false).then(function (r) { return { sym: sym, rows: r.v, stale: r.stale }; }, function (e) { return { sym: sym, err: e }; });
+    }, false).then(function (r) { return { sym: sym, rows: r.v, stale: r.stale, t: r.t }; }, function (e) { return { sym: sym, err: e }; });
   }
 
-  function load(force) {
+  // silent: refresco automático (misma selección: se actualizan las líneas sin mover el zoom)
+  function load(force, silent) {
     build();
     renderSel();
     var status = HC.$('cmp-status');
@@ -178,9 +180,9 @@
     style();
     if (st.syms.length < MIN) { status.textContent = t('cmp.min'); return Promise.resolve(); }
     var my = ++req, period = st.period, syms = st.syms.slice();
-    status.textContent = t('loading');
+    if (!silent || !result) status.textContent = t('loading');
     if (force) syms.forEach(function (s) { try { localStorage.removeItem('hc:cmp:' + s + ':' + period); } catch (e) { /* ignorar */ } });
-    return Promise.all(syms.map(function (s) { return fetchOne(s, period); })).then(function (res) {
+    return Promise.all(syms.map(function (s) { return fetchOne(s, period, silent ? 55000 : 0); })).then(function (res) {
       if (my !== req) return;
       var shift = period === '7d' ? HC.TZ_SHIFT : 0;
       var notes = [], items = [];
@@ -191,8 +193,23 @@
         var pts = r.rows.map(function (x) { return { time: x[0] + shift, value: x[1] / base * 100 }; });
         var closes = r.rows.map(function (x) { return x[1]; });
         if (r.rows.length < PERIODS[period].n - 1) notes.push(t('cmp.since', { s: r.sym, d: dateLbl(pts[0].time, period) }));
-        items.push({ sym: r.sym, color: colorOf(r.sym), pts: pts, ch: pts[pts.length - 1].value - 100, dd: I.maxDrawdown(closes), stale: r.stale });
+        items.push({ sym: r.sym, color: colorOf(r.sym), pts: pts, ch: pts[pts.length - 1].value - 100, dd: I.maxDrawdown(closes), stale: r.stale, t: r.t });
       });
+      var same = silent && result && result.period === period && result.items.length === items.length &&
+        items.every(function (it) { return result.items.some(function (o) { return o.sym === it.sym && o.series; }); });
+      if (same) {
+        items.forEach(function (it) {
+          var old = result.items.filter(function (o) { return o.sym === it.sym; })[0];
+          old.series.setData(it.pts);
+          it.series = old.series;
+        });
+        result = { items: items.slice().sort(function (a, b) { return b.ch - a.ch; }), period: period };
+        renderLegend(null);
+        HC.stamp('compare', Math.min.apply(null, items.map(function (x) { return x.t; })));
+        if (items.some(function (x) { return x.stale; })) notes.push(t('cmp.stale'));
+        status.textContent = notes.join(' ');
+        return;
+      }
       clearLines();
       var L = window.LightweightCharts;
       items.forEach(function (it, k) {
@@ -205,6 +222,7 @@
       chart.timeScale().fitContent();
       result = { items: items.slice().sort(function (a, b) { return b.ch - a.ch; }), period: period };
       renderLegend(null);
+      if (items.length) HC.stamp('compare', Math.min.apply(null, items.map(function (x) { return x.t; })));
       if (!items.length) { HC.showStatus(status, t('cmp.err'), function () { load(true); }); return; }
       if (items.some(function (x) { return x.stale; })) notes.push(t('cmp.stale'));
       status.textContent = notes.join(' ');
@@ -255,6 +273,7 @@
     refresh: function () { return built ? load(true) : Promise.resolve(); }
   });
   HC.onMarkets(function () { if (built && HC.$('cmp-q').value) renderResults(); });
+  HC.schedule('compare', function () { return built ? load(false, true) : Promise.resolve(); }, 60000, { views: ['compare'] });
   // Ficha de moneda: «Comparar» abre esa moneda frente a BTC
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-compare]');
