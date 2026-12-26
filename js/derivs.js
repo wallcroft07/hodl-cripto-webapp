@@ -233,19 +233,19 @@
   }
   function fData(f) {
     var up = HC.cssVar('--up'), down = HC.cssVar('--down');
-    return f.map(function (x) { return { time: x[0] + HC.TZ_SHIFT, value: x[1], color: x[1] >= 0 ? up : down }; });
+    return f.map(function (x) { return { time: HC.tz(x[0]), value: x[1], color: x[1] >= 0 ? up : down }; });
   }
   // Último punto con tiempo <= time (las tres series tienen marcas distintas)
   function at(arr, time) {
     if (!arr || !arr.length) return null;
     if (time == null) return arr[arr.length - 1];
     var lo = 0, hi = arr.length - 1, best = null;
-    while (lo <= hi) { var mid = (lo + hi) >> 1; if (arr[mid][0] + HC.TZ_SHIFT <= time) { best = arr[mid]; lo = mid + 1; } else hi = mid - 1; }
+    while (lo <= hi) { var mid = (lo + hi) >> 1; if (HC.tz(arr[mid][0]) <= time) { best = arr[mid]; lo = mid + 1; } else hi = mid - 1; }
     return best;
   }
   function fmtWhen(sec) {
     return new Intl.DateTimeFormat(HC.LANG === 'en' ? 'en-GB' : 'es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-      .format(new Date((sec - HC.TZ_SHIFT) * 1000));
+      .format(new Date(HC.untz(sec) * 1000));
   }
   function renderDLegend(time) {
     var el = HC.$('drv-legend');
@@ -295,8 +295,8 @@
       if (keep && !x[0] && !x[1] && !x[2]) return; // fallo de un refresco: se queda lo que se ve
       dData = { f: x[0] ? x[0].v : null, o: x[1] ? x[1].v : null, l: x[2] ? x[2].v : null };
       sF.setData(dData.f ? fData(dData.f) : []);
-      sO.setData(dData.o ? dData.o.map(function (p) { return { time: p[0] + HC.TZ_SHIFT, value: p[1] }; }) : []);
-      sL.setData(dData.l ? dData.l.map(function (p) { return { time: p[0] + HC.TZ_SHIFT, value: p[1] }; }) : []);
+      sO.setData(dData.o ? dData.o.map(function (p) { return { time: HC.tz(p[0]), value: p[1] }; }) : []);
+      sL.setData(dData.l ? dData.l.map(function (p) { return { time: HC.tz(p[0]), value: p[1] }; }) : []);
       if (!keep) dChart.timeScale().fitContent();
       dShown = key;
       var okT = x.filter(Boolean).map(function (r) { return r.t; });

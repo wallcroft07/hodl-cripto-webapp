@@ -118,8 +118,9 @@
         kv(t('coin.atl'), HC.fmtUsdPrice(c.atl) + '<small>' + esc(t('coin.fromAtl', { p: HC.fmtPct(c.atlPct, 0, true), d: fmtDate(c.atlDate) })) + '</small>') +
         '</dl></article>';
       var links = [];
-      if (c.web) links.push('<a href="' + esc(c.web) + '" target="_blank" rel="noopener noreferrer">' + esc(t('coin.web')) + '</a>');
-      if (c.explorer) links.push('<a href="' + esc(c.explorer) + '" target="_blank" rel="noopener noreferrer">' + esc(t('coin.explorer')) + '</a>');
+      // Solo http(s): nunca javascript:, data: ni otros esquemas
+      if (/^https?:\/\//i.test(c.web || '')) links.push('<a href="' + esc(c.web) + '" target="_blank" rel="noopener noreferrer">' + esc(t('coin.web')) + '</a>');
+      if (/^https?:\/\//i.test(c.explorer || '')) links.push('<a href="' + esc(c.explorer) + '" target="_blank" rel="noopener noreferrer">' + esc(t('coin.explorer')) + '</a>');
       if (c.x) links.push('<a href="https://x.com/' + esc(c.x) + '" target="_blank" rel="noopener noreferrer">' + esc(t('coin.x')) + '</a>');
       cards += '<article class="card"><h2>' + esc(t('coin.about')) + '</h2>' +
         (c.cats.length ? '<ul class="tags">' + c.cats.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '<p class="note">' + esc(t('coin.noCats')) + '</p>') +

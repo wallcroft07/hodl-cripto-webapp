@@ -130,4 +130,19 @@ await test('touch: una carga manual cuenta como ejecución', async () => {
   assert.equal(runs, 1);
 });
 
+await test('limited(): una tarea que captura su error también hace backoff', async () => {
+  const h = harness('a');
+  let runs = 0, lim = true;
+  h.s.schedule('q', async () => { runs++; }, 5000, { views: ['a'], limited: () => lim });
+  await h.tick(5); // 1.ª: datos en pausa → espera 10 s
+  assert.equal(runs, 1);
+  await h.tick(9);
+  assert.equal(runs, 1);
+  lim = false;
+  await h.tick(2);
+  assert.equal(runs, 2);
+  await h.tick(5);
+  assert.equal(runs, 3, 'sin pausa vuelve al intervalo normal');
+});
+
 console.log(`${n} pruebas correctas`);

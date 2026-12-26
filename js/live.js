@@ -13,13 +13,17 @@
 
   var HOSTS = ['wss://stream.binance.com:9443', 'wss://stream.binance.com:443', 'wss://data-stream.binance.vision'];
   var MAX_STREAMS = 80, HEARTBEAT_MS = 20000, SILENCE_MS = 30000, POLL_MS = 7000, IDLE_CLOSE_MS = 60000;
+  // El backoff solo vuelve a cero tras STABLE_MS con el socket dando datos (uno que acepta y corta enseguida no
+  // provoca un bucle de reconexión de 1 s). Mensajes de control (SUBSCRIBE, UNSUBSCRIBE, latido): como mucho
+  // CTL_MAX por segundo (el servidor admite 5 y corta la conexión si se pasan).
+  var STABLE_MS = 30000, CTL_MAX = 4, CTL_WINDOW = 1000;
   var SYM_RE = /^[A-Z0-9]{1,15}$/, TF_RE = /^(1m|3m|5m|15m|30m|1h|2h|4h|6h|8h|12h|1d|3d|1w|1M)$/;
 
   var owners = {};          // dueño → [streams]
   var listeners = [];
   var ws = null, wsSubs = {}, hostIdx = 0, gotData = false;
   var active = true, mode = 'off'; // off | connecting | live | poll
-  var fails = 0, lastMsg = 0, ctlId = 0;
+  var fails = 0, lastMsg = 0, ctlId = 0, dataSince = 0, ctlSent = [];
   var tReconnect = null, tBeat = null, tPoll = null, tSync = null, tIdle = null;
   var pollBusy = false, BAD_KEY = 'hc-live-bad';
   var badSyms = (function () {
@@ -58,13 +62,13 @@
     try { m = JSON.parse(e.data); } catch (er) { return; }
     if (!m) return;
     if (m.stream && m.data) {
-      if (!gotData) { gotData = true; fails = 0; }
+      if (!gotData) { gotData = true; dataSince = Date.now(); }
       if (mode !== 'live') { mode = 'live'; stopPoll(); }
       if (m.data.e === '24hrMiniTicker') onTicker(m.data);
       else if (m.data.e === 'kline' && m.data.k) onKline(m.data.k);
     } else if (m.id != null && Array.isArray(m.result)) {
       // Respuesta al latido: el socket está vivo aunque no haya datos (p. ej. un par sin operaciones)
-      if (!gotData) { gotData = true; fails = 0; if (mode !== 'live') { mode = 'live'; stopPoll(); } }
+      if (!gotData) { gotData = true; dataSince = Date.now(); if (mode !== 'live') { mode = 'live'; stopPoll(); } }
     }
   }
 
@@ -98,13 +102,24 @@
     }
     wsSubs = {};
   }
-  function send(o) { if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify(o)); return true; } catch (e) { /* se reconectará */ } } return false; }
+  function send(o) {
+    if (ws && ws.readyState === 1) {
+      try { ws.send(JSON.stringify(o)); ctlSent.push(Date.now()); return true; } catch (e) { /* se reconectará */ }
+    }
+    return false;
+  }
+  // Huecos libres en la ventana de control (y ms hasta que se libere el siguiente)
+  function ctlFree() {
+    var t = Date.now();
+    ctlSent = ctlSent.filter(function (x) { return t - x < CTL_WINDOW; });
+    return { n: CTL_MAX - ctlSent.length, wait: ctlSent.length ? CTL_WINDOW - (t - ctlSent[0]) + 20 : 0 };
+  }
   function connect() {
     clearT('reconnect');
     var want = desired();
     if (!active || !want.length || typeof WebSocket === 'undefined') { if (typeof WebSocket === 'undefined') startPoll(); return; }
     closeSocket(); // nunca más de un socket
-    gotData = false;
+    gotData = false; ctlSent = [];
     if (mode !== 'poll') mode = 'connecting';
     var url = HOSTS[hostIdx] + '/stream?streams=' + want.join('/');
     var w;
@@ -119,7 +134,7 @@
       tBeat = setInterval(function () {
         if (!ws) return;
         if (Date.now() - lastMsg > SILENCE_MS) { closeSocket(); scheduleReconnect(); return; }
-        send({ method: 'LIST_SUBSCRIPTIONS', id: ++ctlId });
+        if (ctlFree().n > 0) send({ method: 'LIST_SUBSCRIPTIONS', id: ++ctlId }); // sin hueco: el siguiente latido
       }, HEARTBEAT_MS);
       syncSubs();
     };
@@ -136,6 +151,8 @@
     if (!active || !desired().length) { mode = 'off'; return; }
     // Una réplica que no llegó a dar datos: probar la siguiente
     if (!gotData) hostIdx = (hostIdx + 1) % HOSTS.length;
+    else if (Date.now() - dataSince >= STABLE_MS) fails = 0; // estuvo estable: empezar de nuevo
+    gotData = false;
     fails++;
     if (fails >= 2) startPoll();
     else if (mode !== 'poll') mode = 'connecting';
@@ -151,6 +168,8 @@
     var want = desired(), set = {}, add = [], del = [];
     want.forEach(function (s) { set[s] = 1; if (!wsSubs[s]) add.push(s); });
     Object.keys(wsSubs).forEach(function (s) { if (!set[s]) del.push(s); });
+    var need = (del.length ? 1 : 0) + (add.length ? 1 : 0), free = ctlFree();
+    if (need && free.n < need) { tSync = setTimeout(syncSubs, Math.max(50, free.wait)); return; } // sin hueco: luego, con el estado de entonces
     if (del.length && send({ method: 'UNSUBSCRIBE', params: del, id: ++ctlId })) del.forEach(function (s) { delete wsSubs[s]; });
     if (add.length && send({ method: 'SUBSCRIBE', params: add, id: ++ctlId })) add.forEach(function (s) { wsSubs[s] = 1; });
   }
@@ -225,7 +244,7 @@
     if (on === active) return;
     active = on;
     if (!on) {
-      closeSocket(true); clearT('reconnect'); clearT('idle');
+      closeSocket(false); clearT('reconnect'); clearT('idle'); // en segundo plano, cierre directo: el cierre «con cortesía» dejaba en consola «Ping received after close»
       if (tPoll) { clearTimeout(tPoll); tPoll = null; }
       mode = 'off';
     } else {

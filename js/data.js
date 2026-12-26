@@ -36,23 +36,67 @@
     var storage = opts.storage || null; // { getItem, setItem, removeItem }
     var apiBase = validApiBase(opts.apiBase || '');
     var backendTimeout = opts.backendTimeout || 4000;
-    var mem = {}, inflight = {}, cool = {}, origins = {}, defs = {};
-    var COOL_MIN = 15000, COOL_MAX = 600000;
+    var mem = {}, inflight = {}, cool = {}, origins = {}, defs = {}, hosts = {};
+    var COOL_MIN = 15000, COOL_MAX = 600000, GUESS_MAX = 120000, HOST_OK_MS = 120000;
 
+    // Límite por HOST: un 429 pausa ese host para todos los datos que lo usan. Los hosts de GUESS_429_HOSTS devuelven
+    // el 429 sin cabecera CORS: el navegador solo ve un fallo de red sin status. En ellos se trata como límite (pausa
+    // más corta, tope GUESS_MAX) si el host respondió hace poco o si es el segundo fallo de red seguido. En el resto
+    // no: en las réplicas de contado ese mismo fallo es el 400 de un par inexistente (ver klines()).
+    function hostOf(url) { var m = /^https?:\/\/([^/?#]+)/i.exec(url); return m ? m[1].toLowerCase() : ''; }
+    function limitErr(h, retryAfter) {
+      var e = new Error('pausa por límite'); e.status = 429; e.cooling = true; e.host = h;
+      if (retryAfter) e.retryAfter = retryAfter;
+      return e;
+    }
+    function hostCool(h, retryAfter, guessed) {
+      var st = hosts[h] || (hosts[h] = { okAt: 0, netFails: 0, n: 0, until: 0 });
+      st.n++;
+      var wait = Math.min(guessed ? GUESS_MAX : COOL_MAX, Math.max(retryAfter || 0, COOL_MIN * Math.pow(2, st.n - 1)));
+      st.until = now() + wait;
+      return wait;
+    }
     function fetchJson(url, timeoutMs) {
+      var h = hostOf(url), st = hosts[h];
+      if (st && now() < st.until) return Promise.reject(limitErr(h, st.until - now()));
       var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       var timer = setTimeout(function () { if (ctl) ctl.abort(); }, timeoutMs || 10000);
       return Promise.resolve().then(function () {
         return doFetch(url, { signal: ctl ? ctl.signal : undefined, headers: { Accept: 'application/json' } });
       }).then(function (r) {
+        var s = hosts[h] || (hosts[h] = { okAt: 0, netFails: 0, n: 0, until: 0 });
+        s.netFails = 0;
+        if (r.status === 429) {
+          var ra = r.headers && r.headers.get ? +r.headers.get('Retry-After') : NaN;
+          var e4 = limitErr(h, isFinite(ra) && ra > 0 ? ra * 1000 : 0); e4.cooling = false;
+          hostCool(h, e4.retryAfter, false);
+          throw e4;
+        }
+        s.okAt = now(); s.n = 0;
         if (!r.ok) {
           var e = new Error('HTTP ' + r.status); e.status = r.status;
-          var ra = r.headers && r.headers.get ? +r.headers.get('Retry-After') : NaN;
-          if (isFinite(ra) && ra > 0) e.retryAfter = ra * 1000;
           throw e;
         }
         return r.json();
+      }, function (err) {
+        // Plazo propio agotado (AbortError) = lentitud, no límite
+        if (err && (err.name === 'AbortError' || err.status)) throw err;
+        var s = hosts[h] || (hosts[h] = { okAt: 0, netFails: 0, n: 0, until: 0 });
+        s.netFails++;
+        if (GUESS_429_HOSTS[h] && (s.netFails >= 2 || (s.okAt && now() - s.okAt < HOST_OK_MS))) {
+          var wait = hostCool(h, 0, true);
+          var e2 = limitErr(h, wait); e2.cooling = false; e2.guessed = true;
+          throw e2;
+        }
+        throw err;
       }).finally(function () { clearTimeout(timer); });
+    }
+    // ¿Alguno de estos datos está en pausa por límite? Claves de cache exactas o prefijos acabados en «:» ('coin:')
+    function cooling(keys) {
+      var t = now();
+      return Object.keys(cool).some(function (k) {
+        return cool[k].until > t && (keys || []).some(function (p) { return p.slice(-1) === ':' ? k.indexOf(p) === 0 : k === p; });
+      });
     }
     function firstOk(urls, timeoutMs) {
       var i = 0, lastErr;
@@ -152,7 +196,9 @@
         }).catch(pub);
       }
       var ttl = o.ttl != null ? o.ttl : spec.ttl || 0;
-      return cached(ck, ttl, fetcher, !!o.force, { persist: spec.persist, stale: o.stale != null ? o.stale : spec.stale });
+      var p = cached(ck, ttl, fetcher, !!o.force, { persist: spec.persist, stale: o.stale != null ? o.stale : spec.stale });
+      // clean: limpia lo que se pinta como enlace o imagen, venga de donde venga (backend, fuente pública o copia guardada)
+      return spec.clean ? p.then(function (r) { r.v = spec.clean(r.v); return r; }) : p;
     }
     function peek(key, params) {
       var spec = defs[key];
@@ -169,7 +215,7 @@
     var api = {
       define: define, get: get, cached: cached, peek: peek, invalidate: invalidate, busy: busy, drop: drop,
       fetchJson: fetchJson, firstOk: firstOk, H: H,
-      origin: function (ck) { return origins[ck] || null; },
+      origin: function (ck) { return origins[ck] || null; }, cooling: cooling,
       apiBase: function () { return apiBase; },
       table: function () { return Object.keys(defs).map(function (k) { var d = defs[k]; return { key: k, backendPath: d.backendPath || null, ttl: d.ttl || 0 }; }); }
     };
@@ -184,6 +230,8 @@
   var FUT_A = 'https://fapi.binance.com', FUT_B = 'https://api.bybit.com';
   var NET_FULL = ['https://mempool.space', 'https://mempool.emzy.de'], NET_BASIC = 'https://blockstream.info';
   var DAY = 86400000;
+  // Hosts cuyo 429 llega sin cabecera CORS (fallo de red sin status en el navegador)
+  var GUESS_429_HOSTS = { 'api.coingecko.com': 1 };
   // Respaldo de mercados: símbolos con par USDT conocido
   var FALLBACK_SYMS = ['BTC', 'ETH', 'XRP', 'BNB', 'SOL', 'DOGE', 'TRX', 'ADA', 'LINK', 'AVAX', 'XLM', 'SUI', 'BCH',
     'HBAR', 'LTC', 'TON', 'DOT', 'UNI', 'PEPE', 'AAVE', 'NEAR', 'APT', 'ICP', 'ETC', 'TAO', 'ONDO', 'POL', 'ARB',
@@ -263,6 +311,19 @@
   // ---------- ficha de moneda ----------
   var URL_RE = /^https?:\/\/[^\s"'<>\\]+$/i;
   var X_RE = /^[A-Za-z0-9_]{1,15}$/;
+  function safeUrl(u) { return typeof u === 'string' && URL_RE.test(u) ? u : null; }
+  function safeImg(u) { return typeof u === 'string' && /^https:\/\/[^\s"'<>\\]+$/i.test(u) ? u : ''; }
+  function cleanCoin(v) {
+    if (!v || typeof v !== 'object') return v;
+    v.web = safeUrl(v.web); v.explorer = safeUrl(v.explorer); v.img = safeImg(v.img);
+    v.x = typeof v.x === 'string' && X_RE.test(v.x) ? v.x : null;
+    v.cats = Array.isArray(v.cats) ? v.cats.filter(function (c) { return typeof c === 'string'; }) : [];
+    return v;
+  }
+  function cleanMarkets(v) {
+    if (v && Array.isArray(v.coins)) v.coins.forEach(function (c) { if (c && typeof c === 'object') c.img = safeImg(c.img); });
+    return v;
+  }
   var NOISE_CAT_RE = /\bindex\b|portfolio|holdings|\bfund\b|binance|coinbase|okx|bybit|kraken|gate\.?io|kucoin|bitget|upbit|robinhood|launchpool|launchpad|hodler|airdrop|coingecko|alameda|ftx|yzi labs|world liberty/i;
   function usdOf(o) { return o && typeof o === 'object' ? num(o.usd) : null; }
   function reduceCoin(d) {
@@ -344,7 +405,7 @@
 
   var TABLE = [
     // Mercados: top 50 con sparkline de 7 días (precios, mapa, conversor)
-    { key: 'markets', cacheKey: 'markets', ttl: 85000, backendPath: bpath('markets'),
+    { key: 'markets', cacheKey: 'markets', ttl: 85000, backendPath: bpath('markets'), clean: cleanMarkets,
       check: function (v) { return v && Array.isArray(v.coins) && v.coins.length > 0; },
       publicFetch: function (p, H) {
         var url = 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=50&page=1' +
@@ -442,7 +503,7 @@
         });
       } },
     { key: 'coin', cacheKey: function (p) { return 'coin:' + p.id; }, ttl: 55000,
-      backendPath: function (p) { return bpath('coin', { id: p.id }); },
+      backendPath: function (p) { return bpath('coin', { id: p.id }); }, clean: cleanCoin,
       check: function (v) { return v && typeof v.sym === 'string'; },
       publicFetch: function (p, H) {
         return H.fetchJson('https://api.coingecko.com/api/v3/coins/' + encodeURIComponent(p.id) +

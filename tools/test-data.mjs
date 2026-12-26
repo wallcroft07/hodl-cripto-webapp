@@ -197,4 +197,44 @@ await test('tabla: todo dato con fuente pública y ttl; rutas del backend relati
   for (const k of ['markets', 'global', 'fng', 'funding', 'coin', 'netFees', 'drvTable', 'klines']) assert.ok(tab.some(e => e.key === k), k);
 });
 
+await test('429 sin CORS (fallo de red sin status): pausa del host para todos sus datos', async () => {
+  let clock = 9_000_000, down = false;
+  const f = fakeFetch([[/coingecko\.com\/api\/v3\/global/, () => { if (down) throw new TypeError('Failed to fetch'); return res(200, GLOBAL_PUBLIC); }]]);
+  const d = D.create({ fetch: f, storage: memStorage(), now: () => clock });
+  await d.get('global');
+  down = true; clock += 30_000;
+  const r = await d.get('global', null, { force: true }); // respondió hace poco: el fallo cuenta como límite
+  assert.equal(r.stale, true);
+  assert.equal(r.err.status, 429);
+  assert.equal(d.cooling(['global']), true);
+  const n0 = f.calls.length;
+  await assert.rejects(d.get('coin', { id: 'bitcoin' }), e => e.status === 429); // mismo host: sin red
+  assert.equal(f.calls.length, n0);
+  clock += 200_000; // pausa adivinada con tope de 2 min
+  assert.equal(d.cooling(['global']), false);
+  down = false;
+  const r2 = await d.get('global', null, { force: true });
+  assert.equal(r2.stale, false);
+});
+
+await test('fallo de red sin status en una réplica de contado: no es límite (puede ser el 400 de un par)', async () => {
+  let clock = 1_000_000;
+  const f = fakeFetch([[/api\.binance\.com\/api\/v3\/ping/, () => res(200, {})], [/api\.binance\.com\/api\/v3\/klines/, () => { throw new TypeError('Failed to fetch'); }]]);
+  const d = D.create({ fetch: f, storage: memStorage(), now: () => clock });
+  for (let i = 0; i < 3; i++) await assert.rejects(d.get('klines', { sym: 'NOPE', tf: '1h', limit: 2 }, { force: true }), e => e.status === 400);
+});
+
+await test('clean: enlaces e imágenes solo http(s), también desde el backend', async () => {
+  const bad = { id: 'bitcoin', sym: 'BTC', name: 'Bitcoin', img: 'javascript:alert(1)', web: 'javascript:alert(document.domain)',
+    explorer: 'data:text/html,x', x: 'a b', cats: ['ok', 3] };
+  const f = fakeFetch([[/be\.example\/api\/webapp\/coin/, () => res(200, bad)],
+    [/be\.example\/api\/webapp\/markets/, () => res(200, { coins: [{ id: 'x', sym: 'X', img: 'javascript:1' }] })]]);
+  const d = D.create({ fetch: f, storage: memStorage(), apiBase: 'https://be.example' });
+  const r = await d.get('coin', { id: 'bitcoin' });
+  assert.equal(r.v.web, null); assert.equal(r.v.explorer, null); assert.equal(r.v.img, ''); assert.equal(r.v.x, null);
+  assert.deepEqual(r.v.cats, ['ok']);
+  const m = await d.get('markets');
+  assert.equal(m.v.coins[0].img, '');
+});
+
 console.log(`${n} pruebas correctas`);

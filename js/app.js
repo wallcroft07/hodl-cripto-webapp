@@ -229,14 +229,16 @@
   var themeListeners = [];
 
   // ---------- red y cache: capa de datos (js/data.js) ----------
-  // API_BASE de js/config.js o, solo fuera de Telegram y para pruebas, ?api=https://…
+  // API_BASE de js/config.js o, SOLO en desarrollo local (localhost, fuera de Telegram), ?api=https://… para probar un
+  // backend. En el sitio publicado se ignora: un enlace con ?api= no puede meter datos ajenos en la app.
+  var DEV_HOST = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  var testApi = !inTg && DEV_HOST ? window.HCData.validApiBase(params.get('api') || '') : '';
   function pickApiBase() {
-    var cfg = (window.HC_CONFIG && window.HC_CONFIG.API_BASE) || '';
-    var q = !inTg ? params.get('api') : null;
-    return window.HCData.validApiBase(q || cfg);
+    return testApi || window.HCData.validApiBase((window.HC_CONFIG && window.HC_CONFIG.API_BASE) || '');
   }
   var safeStorage = (function () { try { var k = 'hc:probe'; localStorage.setItem(k, '1'); localStorage.removeItem(k); return localStorage; } catch (e) { return null; } })();
-  var DATA = window.HCData.create({ storage: safeStorage, apiBase: pickApiBase() });
+  // Con un backend de prueba nada se guarda en el dispositivo (ni se sirve después como copia)
+  var DATA = window.HCData.create({ storage: testApi ? null : safeStorage, apiBase: pickApiBase() });
   var fetchJson = DATA.fetchJson, firstOk = DATA.firstOk, cached = DATA.cached;
 
 
@@ -470,7 +472,7 @@
     L.want('prices', currentView === 'prices' ? ts(priceSyms) : []);
     L.want('heatmap', currentView === 'heatmap' ? ts(heatSyms) : []);
     Object.keys(liveExtra).forEach(function (v) { L.want(v, currentView === v ? ts(liveExtra[v]) : []); });
-    L.want('chart', currentView === 'chart' && lastBars.length ? [L.klineStream(chartSym, chartTf)] : []);
+    L.want('chart', currentView === 'chart' && barsLive() ? [L.klineStream(chartSym, chartTf)] : []);
   }
   function setLiveSyms(view, syms) {
     liveExtra[view] = (syms || []).filter(function (x) { return x && !NO_CHART[x] && x !== 'USD' && x !== 'EUR'; });
@@ -525,10 +527,17 @@
   var chartSym = (params.get('sym') || 'BTC').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'BTC';
   var chartTf = '4h';
   var chartReq = 0, lastBars = [], loadedLimit = 0, lastBarAt = 0;
+  var barsKey = ''; // «SÍMBOLO:temporalidad» de las velas cargadas en lastBars ('' = ninguna)
+  function curKey() { return chartSym + ':' + chartTf; }
+  function barsLive() { return lastBars.length > 0 && barsKey === curKey(); }
   // Indicadores (js/chartind.js): { warmup(), onData(bars), onLive(bars), onCross(param), onStyle() }
   var chartPlug = null;
   function plug(fn, arg) { if (chartPlug && chartPlug[fn]) { try { return chartPlug[fn](arg); } catch (e) { /* un indicador no tumba el gráfico */ } } }
-  var TZ_SHIFT = -new Date().getTimezoneOffset() * 60; // velas en hora local (el gráfico pinta en UTC)
+  // Velas en hora local (el gráfico pinta en UTC): desfase de CADA instante, así las de antes de un cambio de horario
+  // de verano llevan el suyo. tz: segundos UTC → segundos «locales»; untz: la inversa (para rotular).
+  function tzOff(sec) { return -new Date(sec * 1000).getTimezoneOffset() * 60; }
+  function tz(sec) { return sec + tzOff(sec); }
+  function untz(sec) { var u = sec - tzOff(sec); return sec - tzOff(u); }
 
   function fillSymbolSelect() {
     var sel = $('chart-symbol');
@@ -600,7 +609,7 @@
   }
   function parseKlines(rows) {
     return rows.map(function (k) {
-      return { time: Math.floor(k[0] / 1000) + TZ_SHIFT, open: +k[1], high: +k[2], low: +k[3], close: +k[4], qv: +k[7] };
+      return { time: tz(Math.floor(k[0] / 1000)), open: +k[1], high: +k[2], low: +k[3], close: +k[4], qv: +k[7] };
     });
   }
   function fetchKlines(limit) { return klines(chartSym, chartTf, limit); }
@@ -611,8 +620,9 @@
   function loadChart() {
     var st = $('chart-status');
     if (!ensureChart()) { showStatus(st, t('errChart'), loadChart); return; }
-    var req = ++chartReq;
+    var req = ++chartReq, key = curKey();
     pendingBars = {};
+    barsKey = ''; // hasta que lleguen las nuevas, ni tiempo real ni recuperación sobre las velas anteriores
     st.textContent = t('loading');
     // Velas extra de calentamiento para que las medias largas salgan completas en la ventana visible
     var limit = Math.min(1000, 500 + (plug('warmup') || 0));
@@ -620,6 +630,7 @@
       if (req !== chartReq) return;
       if (!Array.isArray(rows) || !rows.length) throw new Error('vacío');
       lastBars = parseKlines(rows);
+      barsKey = key;
       candleSeries.setData(lastBars.map(function (b) { return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }; }));
       volSeries.setData(volData(lastBars));
       loadedLimit = limit;
@@ -632,7 +643,7 @@
       syncLive();
     }).catch(function (e) {
       if (req !== chartReq) return;
-      lastBars = []; loadedLimit = 0;
+      lastBars = []; loadedLimit = 0; barsKey = '';
       candleSeries.setData([]); volSeries.setData([]);
       plug('onData', lastBars);
       renderLegend(null);
@@ -642,20 +653,20 @@
   // ---------- vela en curso en vivo (stream de velas del símbolo y temporalidad abiertos) ----------
   var TF_MS = { '15m': 900000, '1h': 3600000, '4h': 14400000, '1d': 86400000, '1w': 604800000 };
   var pendingBars = {}, barT = null, lastBarPaint = 0;
-  function barOf(k) { return { time: Math.floor(k.t / 1000) + TZ_SHIFT, open: k.o, high: k.h, low: k.l, close: k.c, qv: k.q }; }
+  function barOf(k) { return { time: tz(Math.floor(k.t / 1000)), open: k.o, high: k.h, low: k.l, close: k.c, qv: k.q }; }
   function onChartEvent(ev) {
-    if (ev.type !== 'kline' || ev.sym !== chartSym || ev.tf !== chartTf || !lastBars.length) return;
+    if (ev.type !== 'kline' || ev.sym + ':' + ev.tf !== barsKey || !barsLive()) return;
     pendingBars[ev.k.t] = barOf(ev.k);
     liveSeen.chart = lastBarAt = Date.now();
     // Como mucho 4 repintados por segundo
-    if (!barT) barT = setTimeout(function () { requestAnimationFrame(applyBars); }, Math.max(0, 250 - (Date.now() - lastBarPaint)));
+    if (!barT) barT = setTimeout(function () { requestAnimationFrame(function () { applyBars(); }); }, Math.max(0, 250 - (Date.now() - lastBarPaint)));
   }
   function applyBars(list) {
     barT = null;
     lastBarPaint = Date.now();
-    var bars = list || Object.keys(pendingBars).map(function (k) { return pendingBars[k]; });
-    if (!list) pendingBars = {};
-    if (!bars.length || !lastBars.length) return;
+    var bars = Array.isArray(list) ? list : Object.keys(pendingBars).map(function (k) { return pendingBars[k]; });
+    if (!Array.isArray(list)) pendingBars = {};
+    if (!bars.length || !barsLive()) return;
     bars.sort(function (a, b) { return a.time - b.time; });
     var appended = false;
     bars.forEach(function (b) {
@@ -671,13 +682,13 @@
   }
   // Al volver tras un rato (app en segundo plano, otra vista): recuperar las velas que faltan
   function catchUpChart() {
-    if (!lastBars.length || currentView !== 'chart') return;
+    if (!barsLive() || currentView !== 'chart') return;
     var gap = Date.now() - lastBarAt, tf = TF_MS[chartTf] || 3600000;
     if (gap < Math.min(tf, 60000)) return;
-    var req = chartReq, n = Math.min(1000, Math.ceil(gap / tf) + 2);
+    var req = chartReq, key = barsKey, n = Math.min(1000, Math.ceil(gap / tf) + 2);
     if (n > 900) { loadChart(); return; }
     fetchKlines(n).then(function (rows) {
-      if (req !== chartReq || !Array.isArray(rows)) return;
+      if (req !== chartReq || key !== barsKey || !Array.isArray(rows)) return;
       lastBarAt = Date.now();
       stamp('chart', lastBarAt);
       applyBars(parseKlines(rows));
@@ -1080,10 +1091,10 @@
       if (params.get('live') === 'poll') HC.live._forcePoll(); // prueba del respaldo REST
     }
     // Refrescos por dato (solo con su vista visible; la cache de cada dato evita llamadas de más)
-    SCHED.schedule('markets', function () { return refreshMarkets(false); }, 90000, { views: ['prices', 'heatmap', 'convert'] });
-    SCHED.schedule('summary-global', function () { return loadGlobal(false); }, 120000, { views: ['summary'] });
-    SCHED.schedule('summary-fng', function () { return loadFng(false); }, 600000, { views: ['summary'] });
-    SCHED.schedule('summary-funding', function () { return loadFunding(false); }, 60000, { views: ['summary'] });
+    schedule('markets', function () { return refreshMarkets(false); }, 90000, { views: ['prices', 'heatmap', 'convert'] });
+    schedule('summary-global', function () { return loadGlobal(false); }, 120000, { views: ['summary'] });
+    schedule('summary-fng', function () { return loadFng(false); }, 600000, { views: ['summary'] });
+    schedule('summary-funding', function () { return loadFunding(false); }, 60000, { views: ['summary'] });
     // Cada segundo: cuentas atrás y cabecera de la vista visible
     SCHED.every('ui', function () { renderCountdowns(); renderStamp(); });
     updateActive();
@@ -1091,12 +1102,25 @@
   }
 
   // API para los módulos (js/coin.js, js/convert.js…), cargados con defer después de este fichero
+  // Datos (claves de cache, o prefijos con «:») de cada tarea: si quedan en pausa por límite, la tarea hace backoff
+  // aunque haya capturado el error y pintado la copia guardada.
+  var TASK_DATA = {
+    markets: ['markets', 'markets-bn'], 'summary-global': ['global'], 'summary-fng': ['fng'], 'summary-funding': ['funding'],
+    coin: ['coin:', 'sym2id:'], compare: ['cmp:', 'kl:'], derivs: ['drv:tbl', 'drv:iv'], deriv: ['drv:f:', 'drv:oi:', 'drv:ls:'],
+    fng: ['fngh'], network: ['net:']
+  };
+  function schedule(k, fn, ms, o) {
+    o = o || {};
+    var keys = TASK_DATA[k];
+    if (keys && !o.limited) o = { views: o.views, immediate: o.immediate, limited: function () { return DATA.cooling(keys); } };
+    SCHED.schedule(k, fn, ms, o);
+  }
   var HC = window.HC = {
     LANG: LANG, NA: NA, params: params, tg: tg, inTg: inTg, NO_CHART: NO_CHART,
     t: t, addStr: addStr, esc: esc, $: $, ok: ok, cls: cls, nf: nf, compactAbs: compactAbs,
     fmtNum: fmtNum, fmtPrice: fmtPrice, fmtUsdPrice: fmtUsdPrice, fmtPct: fmtPct, fmtUsdShort: fmtUsdShort, fmtAge: fmtAge,
     fetchJson: fetchJson, cached: cached, downsample: downsample, showStatus: showStatus, toast: toast, haptic: haptic,
-    data: DATA, schedule: function (k, fn, ms, o) { SCHED.schedule(k, fn, ms, o); }, unschedule: function (k) { SCHED.unschedule(k); },
+    data: DATA, schedule: schedule, unschedule: function (k) { SCHED.unschedule(k); },
     every: function (k, fn, views) { SCHED.every(k, fn, views); }, touch: function (k) { SCHED.touch(k); }, sched: SCHED,
     stamp: stamp, keepFocus: keepFocus, fmtCountdown: fmtCountdown, cdHtml: cdHtml, setLiveSyms: setLiveSyms,
     onTicks: function (fn) { tickListeners.push(fn); }, quote: function (sym) { return quotes[sym] || null; },
@@ -1104,7 +1128,7 @@
     markets: function () { return lastMarkets; }, onMarkets: function (fn) { marketListeners.push(fn); },
     isFav: isFav, toggleFav: toggleFav, starBtn: starBtn, onFav: function (fn) { favListeners.push(fn); },
     registerView: registerView, showView: showView, goBack: goBack, currentView: function () { return currentView; },
-    openChart: openChart, scheme: scheme, cssVar: cssVar, klines: klines, TZ_SHIFT: TZ_SHIFT,
+    openChart: openChart, scheme: scheme, cssVar: cssVar, klines: klines, tz: tz, untz: untz,
     fmtDateTime: fmtDateTime, onTheme: function (fn) { themeListeners.push(fn); },
     // Gráfico de velas para js/chartind.js
     setChartPlugin: function (p) { chartPlug = p; },

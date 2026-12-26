@@ -184,13 +184,13 @@
     if (force) syms.forEach(function (s) { try { localStorage.removeItem('hc:cmp:' + s + ':' + period); } catch (e) { /* ignorar */ } });
     return Promise.all(syms.map(function (s) { return fetchOne(s, period, silent ? 55000 : 0); })).then(function (res) {
       if (my !== req) return;
-      var shift = period === '7d' ? HC.TZ_SHIFT : 0;
+      var local = period === '7d'; // 7d en hora local (velas de 4 h); el resto, días UTC
       var notes = [], items = [];
       res.forEach(function (r) {
         if (r.err || !r.rows || r.rows.length < 2) { notes.push(t('cmp.noData', { s: r.sym })); return; }
         var base = r.rows[0][1];
         if (!(base > 0)) { notes.push(t('cmp.noData', { s: r.sym })); return; }
-        var pts = r.rows.map(function (x) { return { time: x[0] + shift, value: x[1] / base * 100 }; });
+        var pts = r.rows.map(function (x) { return { time: local ? HC.tz(x[0]) : x[0], value: x[1] / base * 100 }; });
         var closes = r.rows.map(function (x) { return x[1]; });
         if (r.rows.length < PERIODS[period].n - 1) notes.push(t('cmp.since', { s: r.sym, d: dateLbl(pts[0].time, period) }));
         items.push({ sym: r.sym, color: colorOf(r.sym), pts: pts, ch: pts[pts.length - 1].value - 100, dd: I.maxDrawdown(closes), stale: r.stale, t: r.t });
@@ -229,7 +229,7 @@
     });
   }
   function dateLbl(sec, period) {
-    var d = new Date((period === '7d' ? sec - HC.TZ_SHIFT : sec) * 1000);
+    var d = new Date((period === '7d' ? HC.untz(sec) : sec) * 1000);
     var o = period === '7d' ? { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', year: 'numeric' };
     if (period !== '7d') o.timeZone = 'UTC';
     return new Intl.DateTimeFormat(HC.LANG === 'en' ? 'en-GB' : 'es-ES', o).format(d);

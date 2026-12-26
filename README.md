@@ -56,8 +56,8 @@ npx http-server -p 8080 .      # o: python -m http.server 8080
 ```
 
 Abrir `http://localhost:8080/`. Fuera de Telegram funciona igual (tema oscuro, español).
-Parámetros útiles: `?lang=en`, `?theme=light`, `?live=poll` (prueba del respaldo sin tiempo real), `?api=https://…` (solo fuera
-de Telegram: prueba de un backend), `?view=prices|chart|heatmap|summary|more|coin|compare|convert|derivs|deriv|fng|macro|network|favs`, `?sym=ETH`
+Parámetros útiles: `?lang=en`, `?theme=light`, `?live=poll` (prueba del respaldo sin tiempo real), `?api=https://…` (solo en
+`localhost`, fuera de Telegram: prueba de un backend; en el sitio publicado se ignora y con él no se guarda nada en el dispositivo), `?view=prices|chart|heatmap|summary|more|coin|compare|convert|derivs|deriv|fng|macro|network|favs`, `?sym=ETH`
 (p. ej. `?view=coin&sym=ETH`, `?view=chart&sym=SOL`, `?view=compare&sym=SOL` = SOL frente a BTC, `?view=derivs&sym=ETH` = gráficos
 de derivados de ETH). Con `startapp` de Telegram (solo `[A-Za-z0-9_-]`): `coin-ETH`, `chart_SOL`, `compare-SOL`, `deriv-ETH`, `convert`, `fng`, `macro`, `network`.
 Dentro de Telegram toma el idioma del usuario (`language_code` en* → inglés), los colores del tema claro y el botón Atrás.

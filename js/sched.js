@@ -2,7 +2,8 @@
  *   - solo ejecuta las tareas de las vistas VISIBLES (opción views: lista de vistas o función);
  *   - se para con la app en segundo plano y, al volver o al cambiar de vista, ejecuta enseguida lo caducado (poke);
  *   - nunca solapa dos ejecuciones de la misma tarea (si la anterior sigue en marcha, espera);
- *   - ante un 429 (error con status 429) alarga el intervalo con backoff exponencial (tope 10 min).
+ *   - ante un 429 (error con status 429, o la opción limited() cierta al acabar: las tareas que capturan sus errores
+ *     y pintan la copia guardada) alarga el intervalo con backoff exponencial (tope 10 min).
  * Navegador: window.HCSched; Node: module.exports (lo usa tools/test-sched.mjs con reloj simulado). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -34,13 +35,15 @@
       tk.last = now();
       var p;
       try { p = Promise.resolve(tk.fn()); } catch (e) { p = Promise.reject(e); }
+      function backoff() {
+        tk.fails++;
+        tk.until = now() + Math.min(BACKOFF_MAX, tk.ms * Math.pow(2, tk.fails));
+      }
+      function limited() { try { return !!(tk.limited && tk.limited()); } catch (e) { return false; } }
       return p.then(function () {
-        tk.fails = 0; tk.until = 0;
+        if (limited()) backoff(); else { tk.fails = 0; tk.until = 0; }
       }, function (e) {
-        if (e && e.status === 429) {
-          tk.fails++;
-          tk.until = now() + Math.min(BACKOFF_MAX, tk.ms * Math.pow(2, tk.fails));
-        }
+        if ((e && e.status === 429) || limited()) backoff();
       }).then(function () { delete busy[k]; });
     }
     function loop() {
@@ -57,11 +60,12 @@
         try { x.fn(t); } catch (e) { /* un contador no tumba los demás */ }
       });
     }
-    // fn devuelve una promesa. opts: { views, immediate } (immediate: la primera vez corre ya; si no, tras ms)
+    // fn devuelve una promesa. opts: { views, immediate, limited } (immediate: la primera vez corre ya; si no, tras ms;
+    // limited(): ¿sus datos quedaron en pausa por límite?)
     function schedule(key, fn, ms, opts) {
       opts = opts || {};
       var prev = tasks[key];
-      tasks[key] = { fn: fn, ms: Math.max(1000, ms), views: opts.views || null, last: prev ? prev.last : (opts.immediate ? 0 : now()),
+      tasks[key] = { fn: fn, ms: Math.max(1000, ms), views: opts.views || null, limited: opts.limited || null, last: prev ? prev.last : (opts.immediate ? 0 : now()),
         fails: 0, until: 0 };
       ensureTimer();
       if (opts.immediate) loop();
